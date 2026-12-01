@@ -42,12 +42,12 @@ try:
 except:
     pass
 
-st.set_page_config(page_title="TMS V52 Scan QR", layout="wide", page_icon="🚚")
+st.set_page_config(page_title="TMS V53 Scan QR", layout="wide", page_icon="🚚")
 
 NEW_FEES = ["隧道費","登記費","停車費","交倉附加費","其他"]
-# V50/V51/V52: 已刪除 通行 SCAN / 曲奇認相全部功能
+# V50-V53: 已刪除 通行 SCAN / 曲奇認相全部功能
 
-# ===== V52: 用 Evolution API send，唔係 Ultramsg =====
+# ===== V53: 用 Evolution API send，唔係 Ultramsg =====
 # VIP Group = 運輸（VIP單）Group by 2CM = 120363413020795341@g.us
 EVO_BASE_URL = "https://evolution-api-production-5d91de27.up.railway.app"
 EVO_INSTANCE = "my WhatsApps"
@@ -73,7 +73,7 @@ def make_qr_img_tag(jid, size=220):
     url = f"https://api.qrserver.com/v1/create-qr-code/?size={size}x{size}&margin=10&data={data}"
     return url
 
-# ===== V52: Scan 單上面 QR Code =====
+# ===== V53: Scan 單上面 QR Code =====
 def extract_job_from_qr_text(text):
     if not text:
         return ""
@@ -156,41 +156,44 @@ def decode_qr_from_bytes(img_bytes):
         return "", "", f"解 QR 失敗：{e}"
 
 def render_qr_scanner(key_prefix, title="📷 Scan 單上面 QR Code"):
-    # V52 重點修復：上一版用 window.top.location.href 自動跳，喺 Streamlit iframe 入面俾瀏覽器擋咗，跳唔到
-    # 今版改做：Scan 到之後出個大制，司機撳一下就真係跳到。用 APP_URL 做跳轉目標，唔靠 iframe 讀 top 網址
+    # V53 重點修復：上一版 iframe 高度得 620，Scan 到之後嗰個綠色大制俾人 cut 咗一半，撳唔到
+    # 今版加高到 900，成個大制會完整顯示到。APP_URL 未 Set 嗰陣，個制會變做 Copy 制，唔會假裝跳到
     with st.expander(title, expanded=False):
-        st.caption("會開後鏡頭，一對正張單上面個 QR Code 就即刻認到。認到之後請撳下面嗰個大制，就會跳去嗰張單。")
+        st.caption("會開後鏡頭，一對正張單上面個 QR Code 就即刻認到。認到之後請撳下面嗰個綠色大制，就會跳去嗰張單。")
         if not APP_URL:
-            st.warning("⚠️ 未 Set APP_URL，Scan 到之後都跳唔到。請去 Streamlit Secrets 加：APP_URL = \"https://你個TMS網址.streamlit.app\"，加完 Reboot 先再試。跳唔到嗰陣都可以用下面手打 JobID，一樣得。")
-        # 將 APP_URL 傳入 JS，等 Scan 到之後個大制可以直接跳去 APP_URL/?job=JOB-xxx
+            st.warning("⚠️ 未 Set APP_URL，Scan 到之後撳綠色大制都跳唔到。請去 Streamlit Secrets 加：APP_URL = \"https://你個TMS網址.streamlit.app\"，加完 Reboot。未加之前，請用下面「Copy JobID + 手打」嗰個方法，一樣跳到。")
         app_url_js = (APP_URL or "").rstrip("/")
         scanner_html = f"""
         <div style="font-family:sans-serif;">
-          <video id="v52_video_{key_prefix}" playsinline muted style="width:100%; max-width:420px; border:2px solid #000; border-radius:8px; background:#000;"></video>
-          <div id="v52_status_{key_prefix}" style="margin:8px 0; font-weight:bold;">📷 緊開後鏡頭...</div>
-          <button id="v52_start_{key_prefix}" style="padding:10px 16px; font-size:16px; background:#000; color:#fff; border-radius:8px; margin-right:8px;">📷 開後鏡頭 Scan</button>
-          <button id="v52_stop_{key_prefix}" style="padding:10px 16px; font-size:16px;">⏹️ 停</button>
-          <div id="v52_result_{key_prefix}" style="display:none; margin-top:12px; padding:12px; background:#e8f5e9; border:2px solid #2e7d32; border-radius:8px;">
-            <div id="v52_result_text_{key_prefix}" style="font-size:18px; font-weight:bold; margin-bottom:10px;"></div>
-            <a id="v52_goto_{key_prefix}" href="#" target="_top" style="display:inline-block; padding:14px 20px; font-size:18px; font-weight:bold; background:#2e7d32; color:#fff; text-decoration:none; border-radius:8px;">✅ 撳呢度去嗰張單</a>
-            <div style="font-size:12px; color:#555; margin-top:8px;">撳完之後，下面「選擇要上傳 POD 嘅單」會自動跳去嗰張單。</div>
+          <video id="v53_video_{key_prefix}" playsinline muted style="width:100%; max-width:420px; border:2px solid #000; border-radius:8px; background:#000;"></video>
+          <div id="v53_status_{key_prefix}" style="margin:8px 0; font-weight:bold;">📷 緊開後鏡頭...</div>
+          <button id="v53_start_{key_prefix}" style="padding:12px 18px; font-size:17px; background:#000; color:#fff; border-radius:8px; margin-right:8px;">📷 開後鏡頭 Scan</button>
+          <button id="v53_stop_{key_prefix}" style="padding:12px 18px; font-size:17px;">⏹️ 停</button>
+          <div id="v53_result_{key_prefix}" style="display:none; margin-top:14px; padding:16px; background:#e8f5e9; border:3px solid #2e7d32; border-radius:10px;">
+            <div id="v53_result_text_{key_prefix}" style="font-size:20px; font-weight:bold; margin-bottom:12px; word-break:break-all;"></div>
+            <a id="v53_goto_{key_prefix}" href="#" target="_top" style="display:block; text-align:center; padding:18px 10px; font-size:20px; font-weight:bold; background:#2e7d32; color:#fff; text-decoration:none; border-radius:10px;">✅ 撳呢度去嗰張單</a>
+            <button id="v53_copy_{key_prefix}" style="display:block; width:100%; margin-top:10px; padding:14px 10px; font-size:17px; background:#fff; border:2px solid #2e7d32; border-radius:10px;">📋 Copy 呢個 JobID</button>
+            <div id="v53_copy_msg_{key_prefix}" style="font-size:13px; color:#2e7d32; margin-top:6px;"></div>
+            <div style="font-size:13px; color:#555; margin-top:8px;">撳完綠色大制之後，下面「選擇要上傳 POD 嘅單」會自動跳去嗰張單。如果撳完都跳唔到，即係未 Set APP_URL，請撳 Copy，再去下面「手打 JobID」嗰度 Paste，撳「✅ 用呢個 JobID」一樣跳到。</div>
           </div>
-          <div style="font-size:12px; color:#666; margin-top:6px;">如果瀏覽器問你俾唔俾用鏡頭，請撳 Allow / 允許。開唔到後鏡頭，請用下面「上傳 QR 相」。</div>
-          <canvas id="v52_canvas_{key_prefix}" style="display:none;"></canvas>
+          <div style="font-size:12px; color:#666; margin-top:8px;">如果瀏覽器問你俾唔俾用鏡頭，請撳 Allow / 允許。開唔到後鏡頭，請用下面「上傳 QR 相」。</div>
+          <canvas id="v53_canvas_{key_prefix}" style="display:none;"></canvas>
         </div>
         <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
         <script>
         (function(){{
           const APP_URL = "{app_url_js}";
-          const vid = document.getElementById("v52_video_{key_prefix}");
-          const statusEl = document.getElementById("v52_status_{key_prefix}");
-          const canvas = document.getElementById("v52_canvas_{key_prefix}");
-          const resultBox = document.getElementById("v52_result_{key_prefix}");
-          const resultText = document.getElementById("v52_result_text_{key_prefix}");
-          const gotoLink = document.getElementById("v52_goto_{key_prefix}");
-          let stream = null; let raf = null; let done = false;
+          const vid = document.getElementById("v53_video_{key_prefix}");
+          const statusEl = document.getElementById("v53_status_{key_prefix}");
+          const canvas = document.getElementById("v53_canvas_{key_prefix}");
+          const resultBox = document.getElementById("v53_result_{key_prefix}");
+          const resultText = document.getElementById("v53_result_text_{key_prefix}");
+          const gotoLink = document.getElementById("v53_goto_{key_prefix}");
+          const copyBtn = document.getElementById("v53_copy_{key_prefix}");
+          const copyMsg = document.getElementById("v53_copy_msg_{key_prefix}");
+          let stream = null; let raf = null; let done = false; let scanned = "";
           async function start(){{
-            done = false;
+            done = false; scanned = "";
             resultBox.style.display = "none";
             statusEl.innerText = "📷 緊開後鏡頭...";
             try{{
@@ -216,22 +219,19 @@ def render_qr_scanner(key_prefix, title="📷 Scan 單上面 QR Code"):
                 if(code && code.data){{
                   const m = code.data.toUpperCase().match(/JOB-[A-Z0-9\\-]+/);
                   if(m){{
-                    done = true;
+                    done = true; scanned = m[0];
                     if(stream) stream.getTracks().forEach(t=>t.stop());
-                    statusEl.innerText = "✅ Scan 到：" + m[0];
-                    resultText.innerText = "✅ Scan 到：" + m[0];
+                    statusEl.innerText = "✅ Scan 到：" + scanned;
+                    resultText.innerText = "✅ Scan 到：" + scanned;
                     if(APP_URL){{
-                      gotoLink.href = APP_URL + "/?job=" + encodeURIComponent(m[0]);
-                      gotoLink.innerText = "✅ 撳呢度去 " + m[0];
+                      gotoLink.href = APP_URL + "/?job=" + encodeURIComponent(scanned);
+                      gotoLink.innerText = "✅ 撳呢度去 " + scanned;
+                      gotoLink.style.display = "block";
                     }} else {{
-                      gotoLink.href = "#";
-                      gotoLink.innerText = "⚠️ 未 Set APP_URL，請將下面呢個 JobID Copy 去下面手打嗰度：" + m[0];
+                      gotoLink.style.display = "none";
+                      resultText.innerText = "✅ Scan 到：" + scanned + "（未 Set APP_URL，綠色大制跳唔到，請撳下面 Copy，再去下面手打嗰度 Paste）";
                     }}
                     resultBox.style.display = "block";
-                    // 試下自動跳，跳唔到都唔緊要，司機撳上面個大制就跳到
-                    try{{
-                      if(APP_URL) window.top.location.href = APP_URL + "/?job=" + encodeURIComponent(m[0]);
-                    }} catch(e) {{}}
                     return;
                   }}
                 }}
@@ -240,8 +240,13 @@ def render_qr_scanner(key_prefix, title="📷 Scan 單上面 QR Code"):
             }}
             tick();
           }}
-          document.getElementById("v52_start_{key_prefix}").onclick = start;
-          document.getElementById("v52_stop_{key_prefix}").onclick = function(){{
+          copyBtn.onclick = async function(){{
+            if(!scanned) return;
+            try{{ await navigator.clipboard.writeText(scanned); copyMsg.innerText = "✅ 已 Copy：" + scanned + "，去下面手打嗰度 Paste 就得"; }}
+            catch(e){{ copyMsg.innerText = "請手抄呢個 JobID：" + scanned; }}
+          }};
+          document.getElementById("v53_start_{key_prefix}").onclick = start;
+          document.getElementById("v53_stop_{key_prefix}").onclick = function(){{
             done = true; if(raf) cancelAnimationFrame(raf);
             if(stream) stream.getTracks().forEach(t=>t.stop());
             statusEl.innerText = "⏹️ 已停";
@@ -249,9 +254,10 @@ def render_qr_scanner(key_prefix, title="📷 Scan 單上面 QR Code"):
         }})();
         </script>
         """
-        st.components.v1.html(scanner_html, height=620)
+        # V53: 高度由 620 加到 900，唔會再 cut 咗個綠色大制
+        st.components.v1.html(scanner_html, height=900)
         st.caption("上面嗰個 Scan 唔到？用下面呢個 Upload，一樣得。")
-        up = st.file_uploader("🖼️ 上傳 QR 相（影咗相喺電話入面都得）", type=["jpg", "png", "jpeg"], key=f"v52_qr_up_{key_prefix}")
+        up = st.file_uploader("🖼️ 上傳 QR 相（影咗相喺電話入面都得）", type=["jpg", "png", "jpeg"], key=f"v53_qr_up_{key_prefix}")
         if up is not None:
             jid, raw, err = decode_qr_from_bytes(up.getvalue())
             if jid:
@@ -264,8 +270,8 @@ def render_qr_scanner(key_prefix, title="📷 Scan 單上面 QR Code"):
                 st.rerun()
             elif err:
                 st.warning(err)
-        manual = st.text_input("⌨️ Scan 唔到？手打 JobID", placeholder="例如：JOB-1201-AB12", key=f"v52_qr_manual_{key_prefix}")
-        if st.button("✅ 用呢個 JobID", key=f"v52_qr_manual_btn_{key_prefix}"):
+        manual = st.text_input("⌨️ Scan 唔到？手打 JobID（上面 Copy 咗之後喺呢度 Paste）", placeholder="例如：JOB-1201-AB12", key=f"v53_qr_manual_{key_prefix}")
+        if st.button("✅ 用呢個 JobID", key=f"v53_qr_manual_btn_{key_prefix}"):
             jid = extract_job_from_qr_text(manual)
             if jid:
                 st.session_state["qr_job"] = jid
@@ -278,7 +284,7 @@ def render_qr_scanner(key_prefix, title="📷 Scan 單上面 QR Code"):
             else:
                 st.error("打錯咗，要打 JOB- 開頭嗰個編號，例如 JOB-1201-AB12")
         if st.session_state.get("qr_job"):
-            if st.button(f"❌ 清除已 Scan 嘅單 {st.session_state.get('qr_job')}", key=f"v52_qr_clear_{key_prefix}"):
+            if st.button(f"❌ 清除已 Scan 嘅單 {st.session_state.get('qr_job')}", key=f"v53_qr_clear_{key_prefix}"):
                 st.session_state["qr_job"] = ""
                 try:
                     st.query_params.clear()
@@ -664,11 +670,11 @@ if st.query_params.get("auto_daily") == "1":
 if "user" not in st.session_state:
     st.session_state.user=None
 if not st.session_state.user:
-    st.title("TMS V52 登入")
+    st.title("TMS V53 登入")
     df_u=load_df("Users")
     u=st.text_input("用戶名")
     p=st.text_input("密碼",type="password")
-    if st.button("登入",type="primary",key="v52_login"):
+    if st.button("登入",type="primary",key="v53_login"):
         m=df_u[(df_u["username"].astype(str).str.strip()==u.strip()) & (df_u["password"].astype(str).str.strip()==p.strip())]
         if not m.empty:
             st.session_state.user=m.iloc[0].to_dict()
@@ -693,10 +699,10 @@ if qr_job:
     st.session_state["qr_job"] = qr_job
 qr_job = st.session_state.get("qr_job", "")
 st.sidebar.title(f"👤 {op_name} ({role})")
-st.sidebar.write(f"🔥 **V52**")
+st.sidebar.write(f"🔥 **V53**")
 if qr_job:
     st.sidebar.success(f"📷 QR 已認到：{qr_job}")
-    if st.sidebar.button("❌ 清除 QR 單", key="v52_clear_qr"):
+    if st.sidebar.button("❌ 清除 QR 單", key="v53_clear_qr"):
         st.session_state["qr_job"] = ""
         st.query_params.clear()
         st.rerun()
@@ -705,19 +711,19 @@ if last_log:
     st.sidebar.caption(f"上次自動發送: {last_log}")
 else:
     st.sidebar.caption("今日未自動發送 (17:00 HKT, 由 app.py 負責)")
-if st.sidebar.button("登出",key="v52_logout"):
+if st.sidebar.button("登出",key="v53_logout"):
     st.session_state.user=None
     st.cache_data.clear()
     st.rerun()
-if st.sidebar.button("🔄 同步OrderCosts",key="v52_sync"):
+if st.sidebar.button("🔄 同步OrderCosts",key="v53_sync"):
     cnt=sync_order_costs_sheet()
     st.sidebar.success(f"已同步 {cnt} 單")
-if st.sidebar.button("🔍 測試WhatsApp Group",key="v52_test_wa"):
-    test_msg = f"[V52測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
+if st.sidebar.button("🔍 測試WhatsApp Group",key="v53_test_wa"):
+    test_msg = f"[V53測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
     ok, info = send_whatsapp_to_ops(test_msg)
     if ok: st.sidebar.success(f"✅ 已發送: {info[:200]}")
     else: st.sidebar.error(f"❌ 失敗: {info[:300]}")
-if st.sidebar.button("📦 測試每日Excel (手動, 唔會自動 Send)",key="v52_test_daily_excel"):
+if st.sidebar.button("📦 測試每日Excel (手動, 唔會自動 Send)",key="v53_test_daily_excel"):
     with st.spinner("生成緊..."):
         ok, info = generate_and_send_daily_excel()
         if ok:
@@ -770,7 +776,7 @@ with tabs[0]:
                     st.caption(f"{r.get('From','')} -> {r.get('To','')} | Internal: {r.get('InternalNo','')}")
                     st.write(f"📦 {str(r.get('CargoDetail',''))[:200]}")
                     if str(r.get('Status','')).strip().upper() == "PENDING" and not str(r.get('Driver','')).strip():
-                        if st.button(f"🟢 搶呢張 QR 單 {qr_job}", key=f"v52_claim_qr_{qr_job}", type="primary"):
+                        if st.button(f"🟢 搶呢張 QR 單 {qr_job}", key=f"v53_claim_qr_{qr_job}", type="primary"):
                             ws=get_sh().worksheet("Jobs")
                             headers=[h.strip() for h in ws.row_values(1)]
                             cell=ws.find(qr_job)
@@ -791,7 +797,7 @@ with tabs[0]:
         if df_pool.empty:
             st.info("暫無可接")
         else:
-            pool_search = st.text_input("🔍 搜尋可接單 (打 Gucci / JobID / 地址)", placeholder="例如：Gucci、JOB-1104、Times Square...", key="v52_pool_search")
+            pool_search = st.text_input("🔍 搜尋可接單 (打 Gucci / JobID / 地址)", placeholder="例如：Gucci、JOB-1104、Times Square...", key="v53_pool_search")
             df_pool_show = df_pool.copy()
             if pool_search.strip():
                 s = pool_search.strip().lower()
@@ -806,7 +812,7 @@ with tabs[0]:
                 with st.container(border=True):
                     st.markdown(f"**{jid}** | {row.get('Client','')} | {row.get('Date','')} {row.get('DeliveryTime','')}")
                     st.caption(f"{row.get('From','')} -> {row.get('To','')} | Internal: {row.get('InternalNo','')}")
-                    if st.button("🟢 搶此單",key=f"v52_claim_{jid}_{idx}",type="primary"):
+                    if st.button("🟢 搶此單",key=f"v53_claim_{jid}_{idx}",type="primary"):
                         ws=get_sh().worksheet("Jobs")
                         headers=[h.strip() for h in ws.row_values(1)]
                         cell=ws.find(jid)
@@ -818,7 +824,7 @@ with tabs[0]:
                             st.success(f"已搶 {jid}，已通知WhatsApp")
                             st.rerun()
     else:
-        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V52")
+        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V53")
         st.caption(f"Updated just now • Last sync: {now_hk().strftime('%H:%M HKT')} • Data as of {today_hk()} | ✅ 即時WhatsApp已啟用")
         if df_jobs.empty:
             st.info("暫無Jobs數據")
@@ -891,22 +897,22 @@ if role in ["admin","op"]:
                         st.markdown(f"**{jid}** | {row.get('Client','')} | {row.get('Status','')} | Driver:{row.get('Driver','')}")
                         st.caption(f"{row.get('From','')} -> {row.get('To','')} | 📅 {row.get('Date','')} {row.get('DeliveryTime','')}")
                     with c2:
-                        if st.button("🖨️ 打印", key=f"v52_print_{jid}_{idx}"):
+                        if st.button("🖨️ 打印", key=f"v53_print_{jid}_{idx}"):
                             st.session_state[f"print_{jid}"] = True
                     with c3:
-                        if st.button("✏️ 修改", key=f"v52_edit_{jid}_{idx}"):
+                        if st.button("✏️ 修改", key=f"v53_edit_{jid}_{idx}"):
                             st.session_state[f"edit_{jid}"] = True
                     if st.session_state.get(f"print_{jid}"):
                         st.components.v1.html(printable_order_html(row.to_dict()), height=750, scrolling=True)
                     if st.session_state.get(f"edit_{jid}"):
                         if str(row.get("Status","")).strip().upper() == "DELIVERED":
                             st.warning(f"⚠️ {jid} 已經 Delivered，唔俾喺度改。如真係要改，請去 Google Sheet 直接改，或者開張新單。")
-                            if st.button("關閉修改", key=f"v52_edit_close_delivered_{jid}"):
+                            if st.button("關閉修改", key=f"v53_edit_close_delivered_{jid}"):
                                 st.session_state[f"edit_{jid}"] = False
                                 st.rerun()
                         else:
                             st.markdown(f"**✏️ 修改 {jid}** - 改完撳儲存，會寫返去同一行，唔會開新單。")
-                            with st.form(f"v52_edit_form_{jid}"):
+                            with st.form(f"v53_edit_form_{jid}"):
                                 ec1, ec2 = st.columns(2)
                                 with ec1:
                                     e_client = st.text_input("客戶", value=str(row.get("Client","")), key=f"e_client_{jid}")
@@ -950,7 +956,7 @@ if role in ["admin","op"]:
                                         st.error(f"修改失敗：{changed_e}")
     with tabs[2]:
         st.subheader("📤 上傳Order (自動通知WhatsApp)")
-        up_file = st.file_uploader("📤 上傳Excel", type=["xlsx"], key="v52_excel_uploader")
+        up_file = st.file_uploader("📤 上傳Excel", type=["xlsx"], key="v53_excel_uploader")
         if up_file:
             try:
                 df_check = pd.read_excel(up_file, sheet_name=0, header=0, nrows=2)
@@ -958,7 +964,7 @@ if role in ["admin","op"]:
                 up_file.seek(0)
                 df_up = parse_company_export_template(up_file) if is_new_template else pd.read_excel(up_file, dtype=str).fillna("")
                 st.dataframe(df_up.head(20), use_container_width=True)
-                if st.button(f"✅ 確認批量建立 {len(df_up)} 單 + 發WhatsApp", type="primary", key="v52_excel_confirm"):
+                if st.button(f"✅ 確認批量建立 {len(df_up)} 單 + 發WhatsApp", type="primary", key="v53_excel_confirm"):
                     created=0; created_list=[]
                     for _, r in df_up.iterrows():
                         client = str(r.get("商戶名稱","") or r.get("Client",""))
@@ -974,7 +980,7 @@ if role in ["admin","op"]:
                     st.success(f"🎉 批量建立 {created} 單，已自動通知WhatsApp")
             except Exception as e:
                 st.error(f"Excel讀取失敗: {e}")
-        with st.form("v52_order_form_full"):
+        with st.form("v53_order_form_full"):
             order_date = st.date_input("📅 訂單日期", value=today_hk())
             colA, colB = st.columns(2)
             with colA:
@@ -1014,7 +1020,7 @@ with tabs[pod_idx]:
     if my_pool.empty:
         st.info("暫無可上傳 POD 嘅單")
     else:
-        search = st.text_input("🔍 搜尋 JobID / 客戶 / 地址 / InternalNo", placeholder="例如：JOB-1117、TSTN、客戶名...", key="v52_pod_search")
+        search = st.text_input("🔍 搜尋 JobID / 客戶 / 地址 / InternalNo", placeholder="例如：JOB-1117、TSTN、客戶名...", key="v53_pod_search")
         filtered_pool = my_pool.copy()
         if search.strip():
             s = search.strip().lower()
@@ -1033,7 +1039,7 @@ with tabs[pod_idx]:
                 if str(_o.get("JobID","")).strip() == qr_job:
                     default_idx = _i
                     break
-        sel_label = st.selectbox("✅ 選擇要上傳 POD 嘅單（已按搜尋 Filter）", labels, index=default_idx, key="v52_pod_jid_v2")
+        sel_label = st.selectbox("✅ 選擇要上傳 POD 嘅單（已按搜尋 Filter）", labels, index=default_idx, key="v53_pod_jid_v2")
         sel_job = label_to_job.get(sel_label, options[0])
         jid = sel_job.get("JobID","")
         sel_client = sel_job.get('Client','')
@@ -1043,11 +1049,11 @@ with tabs[pod_idx]:
             st.write(f"📍 {sel_job.get('From','')} → {sel_job.get('To','')}")
             st.write(f"🚚 司機：{sel_job.get('Driver','')} | 狀態：{sel_job.get('Status','')}")
             st.write(f"📦 貨物：{str(sel_job.get('CargoDetail',''))[:200]}")
-        pod_files = st.file_uploader("📷 拍照上傳POD（一次最多 3 張，系統會自動壓縮）", type=["jpg", "png", "jpeg"], accept_multiple_files=True, key="v52_pod_files_noform")
+        pod_files = st.file_uploader("📷 拍照上傳POD（一次最多 3 張，系統會自動壓縮）", type=["jpg", "png", "jpeg"], accept_multiple_files=True, key="v53_pod_files_noform")
         if pod_files and len(pod_files) > 3:
             st.warning("⚠️ 一次最多 3 張，系統只會上傳頭 3 張")
             pod_files = pod_files[:3]
-        if st.button("📤 上傳POD + 轉Delivered + 通知", type="primary", use_container_width=True, key="v52_pod_upload_noform"):
+        if st.button("📤 上傳POD + 轉Delivered + 通知", type="primary", use_container_width=True, key="v53_pod_upload_noform"):
             if not pod_files:
                 st.error("請先揀相, 揀完先再撳上傳")
             else:
@@ -1081,10 +1087,10 @@ with tabs[expense_idx]:
         my_for_expense = get_my_jobs(df_jobs)
     if not my_for_expense.empty:
         exp_labels = [format_job_option(r) for _,r in my_for_expense.iterrows()]
-        sel_exp_label=st.selectbox("揀JobID", exp_labels, key="v52_exp_jid")
+        sel_exp_label=st.selectbox("揀JobID", exp_labels, key="v53_exp_jid")
         sel_exp_jid = sel_exp_label.split(" | ")[0]
         sel_exp_client = next((str(r.get("Client","")) for _,r in my_for_expense.iterrows() if str(r.get("JobID",""))==sel_exp_jid), "")
-        with st.form("v52_expense_form"):
+        with st.form("v53_expense_form"):
             amt_tunnel = st.number_input("隧道費", min_value=0.0, step=10.0)
             amt_parking = st.number_input("停車費", min_value=0.0, step=10.0)
             amt_other = st.number_input("其他", min_value=0.0, step=10.0)
@@ -1118,7 +1124,7 @@ if role=="driver":
                 with st.container(border=True):
                     st.markdown(f"**{row.get('JobID','')}** | {row.get('Client','')} | {row.get('Status','')}")
                     st.caption(f"{row.get('From','')} -> {row.get('To','')} | 📅 {row.get('Date','')} {row.get('DeliveryTime','')}")
-        show_hist = st.checkbox("☑️ 顯示已完成歷史 (Delivered)", value=False, key="v52_show_hist")
+        show_hist = st.checkbox("☑️ 顯示已完成歷史 (Delivered)", value=False, key="v53_show_hist")
         if show_hist:
             if my_hist.empty:
                 st.info("暫無歷史")
@@ -1137,14 +1143,14 @@ cost_idx = 5 if role in ["admin","op"] else None
 if cost_idx is not None:
     with tabs[cost_idx]:
         st.subheader("💵 每單費用 OrderCosts")
-        if st.button("🔄 重新同步", key="v52_sync_cost_btn", type="primary"):
+        if st.button("🔄 重新同步", key="v53_sync_cost_btn", type="primary"):
             sync_order_costs_sheet()
             st.rerun()
         df_cost=load_df("OrderCosts")
         if not df_cost.empty:
             st.dataframe(df_cost.sort_values(by="JobID",ascending=False), use_container_width=True, height=450)
     with tabs[6]:
-        st.subheader("📥 下載POD - V52")
+        st.subheader("📥 下載POD - V53")
         df_pods = load_df("PODs")
         if df_pods.empty:
             st.warning("無PODs")
@@ -1157,7 +1163,7 @@ if cost_idx is not None:
             with c0:
                 pod_job_ids = sorted(df_merged["JobID"].dropna().unique().tolist())
                 job_options = ["全部 (唔 Filter)"] + [f"{j} | {df_merged[df_merged['JobID']==j].iloc[0].get('Client','')}" for j in pod_job_ids]
-                sel_pod_job = st.selectbox("🎯 揀邊張單嘅 POD（留空 = 全部）", job_options, key="v52_pod_dl_job")
+                sel_pod_job = st.selectbox("🎯 揀邊張單嘅 POD（留空 = 全部）", job_options, key="v53_pod_dl_job")
             with c1:
                 start_date = st.date_input("開始日期", value=today_hk() - datetime.timedelta(days=7))
             with c2:
@@ -1165,7 +1171,7 @@ if cost_idx is not None:
             c3, c4 = st.columns(2)
             with c3:
                 driver_list = ["全部司機"] + sorted([d for d in df_merged["Driver"].dropna().unique().tolist() if str(d).strip()])
-                sel_driver = st.selectbox("👷 揀司機", driver_list, key="v52_pod_dl_driver")
+                sel_driver = st.selectbox("👷 揀司機", driver_list, key="v53_pod_dl_driver")
             with c4:
                 only_with_pod = st.checkbox("只顯示有 POD 嘅單", value=True)
             filtered = df_merged.copy()
@@ -1181,7 +1187,7 @@ if cost_idx is not None:
             st.success(f"找到 {len(filtered)} 張POD" + (f"（單：{sel_pod_job}）" if sel_pod_job != "全部 (唔 Filter)" else ""))
             if not filtered.empty:
                 st.dataframe(filtered[["JobID","Client","Driver","Date","CreatedAt_HKT","FileName"]].head(50), use_container_width=True, height=250)
-                if st.button(f"📦 打包下載 {len(filtered)} 張ZIP", type="primary", key="v52_pod_dl_zip_btn"):
+                if st.button(f"📦 打包下載 {len(filtered)} 張ZIP", type="primary", key="v53_pod_dl_zip_btn"):
                     zip_buffer = io.BytesIO()
                     with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zipf:
                         for _, r in filtered.iterrows():
