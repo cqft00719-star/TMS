@@ -42,10 +42,11 @@ try:
 except:
     pass
 
-st.set_page_config(page_title="TMS V53 Scan QR", layout="wide", page_icon="🚚")
+st.set_page_config(page_title="TMS V54 Scan QR", layout="wide", page_icon="🚚")
 
 NEW_FEES = ["隧道費","登記費","停車費","交倉附加費","其他"]
 # V50-V53: 已刪除 通行 SCAN / 曲奇認相全部功能
+# V54: 任務管理加搜尋 (文字 + 狀態 + 日期)
 
 # ===== V53: 用 Evolution API send，唔係 Ultramsg =====
 # VIP Group = 運輸（VIP單）Group by 2CM = 120363413020795341@g.us
@@ -156,8 +157,6 @@ def decode_qr_from_bytes(img_bytes):
         return "", "", f"解 QR 失敗：{e}"
 
 def render_qr_scanner(key_prefix, title="📷 Scan 單上面 QR Code"):
-    # V53 重點修復：上一版 iframe 高度得 620，Scan 到之後嗰個綠色大制俾人 cut 咗一半，撳唔到
-    # 今版加高到 900，成個大制會完整顯示到。APP_URL 未 Set 嗰陣，個制會變做 Copy 制，唔會假裝跳到
     with st.expander(title, expanded=False):
         st.caption("會開後鏡頭，一對正張單上面個 QR Code 就即刻認到。認到之後請撳下面嗰個綠色大制，就會跳去嗰張單。")
         if not APP_URL:
@@ -254,7 +253,6 @@ def render_qr_scanner(key_prefix, title="📷 Scan 單上面 QR Code"):
         }})();
         </script>
         """
-        # V53: 高度由 620 加到 900，唔會再 cut 咗個綠色大制
         st.components.v1.html(scanner_html, height=900)
         st.caption("上面嗰個 Scan 唔到？用下面呢個 Upload，一樣得。")
         up = st.file_uploader("🖼️ 上傳 QR 相（影咗相喺電話入面都得）", type=["jpg", "png", "jpeg"], key=f"v53_qr_up_{key_prefix}")
@@ -670,7 +668,7 @@ if st.query_params.get("auto_daily") == "1":
 if "user" not in st.session_state:
     st.session_state.user=None
 if not st.session_state.user:
-    st.title("TMS V53 登入")
+    st.title("TMS V54 登入")
     df_u=load_df("Users")
     u=st.text_input("用戶名")
     p=st.text_input("密碼",type="password")
@@ -699,7 +697,7 @@ if qr_job:
     st.session_state["qr_job"] = qr_job
 qr_job = st.session_state.get("qr_job", "")
 st.sidebar.title(f"👤 {op_name} ({role})")
-st.sidebar.write(f"🔥 **V53**")
+st.sidebar.write(f"🔥 **V54**")
 if qr_job:
     st.sidebar.success(f"📷 QR 已認到：{qr_job}")
     if st.sidebar.button("❌ 清除 QR 單", key="v53_clear_qr"):
@@ -719,7 +717,7 @@ if st.sidebar.button("🔄 同步OrderCosts",key="v53_sync"):
     cnt=sync_order_costs_sheet()
     st.sidebar.success(f"已同步 {cnt} 單")
 if st.sidebar.button("🔍 測試WhatsApp Group",key="v53_test_wa"):
-    test_msg = f"[V53測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
+    test_msg = f"[V54測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
     ok, info = send_whatsapp_to_ops(test_msg)
     if ok: st.sidebar.success(f"✅ 已發送: {info[:200]}")
     else: st.sidebar.error(f"❌ 失敗: {info[:300]}")
@@ -824,7 +822,7 @@ with tabs[0]:
                             st.success(f"已搶 {jid}，已通知WhatsApp")
                             st.rerun()
     else:
-        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V53")
+        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V54")
         st.caption(f"Updated just now • Last sync: {now_hk().strftime('%H:%M HKT')} • Data as of {today_hk()} | ✅ 即時WhatsApp已啟用")
         if df_jobs.empty:
             st.info("暫無Jobs數據")
@@ -886,10 +884,39 @@ if role in ["admin","op"]:
         if df_jobs.empty:
             st.info("無任務")
         else:
+            # ===== V54 新增：任務管理搜尋 =====
+            c_search, c_status, c_date, c_clear = st.columns([3, 1.2, 1.2, 0.8])
+            with c_search:
+                mgmt_search = st.text_input("🔍 搜尋任務", placeholder="例如：JOB-1117、Gucci、Times Square、司機名、InternalNo...", key="v54_mgmt_search")
+            with c_status:
+                mgmt_status = st.selectbox("狀態", ["全部狀態", "Pending", "Accepted", "In Transit", "Delivered", "Cancelled"], key="v54_mgmt_status")
+            with c_date:
+                mgmt_date = st.date_input("日期 (唔揀 = 全部)", value=None, key="v54_mgmt_date")
+            with c_clear:
+                st.write("")
+                if st.button("❌ 清除", key="v54_mgmt_clear", use_container_width=True):
+                    st.session_state["v54_mgmt_search"] = ""
+                    st.session_state["v54_mgmt_status"] = "全部狀態"
+                    st.session_state["v54_mgmt_date"] = None
+                    st.rerun()
             df_sorted = df_jobs.sort_values(by="JobID",ascending=False)
+            if mgmt_search.strip():
+                s = mgmt_search.strip().lower()
+                mask = df_sorted.apply(lambda r: s in str(r.get("JobID","")).lower() or s in str(r.get("Client","")).lower() or s in str(r.get("From","")).lower() or s in str(r.get("To","")).lower() or s in str(r.get("InternalNo","")).lower() or s in str(r.get("Driver","")).lower() or s in str(r.get("Status","")).lower() or s in str(r.get("Date","")).lower() or s in str(r.get("CargoDetail","")).lower() or s in str(r.get("Notes","")).lower(), axis=1)
+                df_sorted = df_sorted[mask]
+            if mgmt_status != "全部狀態":
+                df_sorted = df_sorted[df_sorted["Status"].astype(str).str.strip().str.upper() == mgmt_status.upper()]
+            if mgmt_date is not None:
+                df_sorted = df_sorted[pd.to_datetime(df_sorted["Date"], errors="coerce").dt.date == mgmt_date]
+            if mgmt_search.strip() or mgmt_status != "全部狀態" or mgmt_date is not None:
+                if df_sorted.empty:
+                    st.warning(f"搵唔到符合條件嘅單，請試第二個關鍵字 / 撳 ❌ 清除")
+                else:
+                    st.success(f"搵到 {len(df_sorted)} 張")
+            st.caption(f"顯示 {min(len(df_sorted),500)} / {len(df_sorted)} 張")
             if qr_job:
                 df_sorted = pd.concat([df_sorted[df_sorted["JobID"].astype(str).str.strip()==qr_job], df_sorted[df_sorted["JobID"].astype(str).str.strip()!=qr_job]])
-            for idx,row in df_sorted.head(100).iterrows():
+            for idx,row in df_sorted.head(500).iterrows():
                 jid=row.get("JobID","")
                 with st.container(border=True):
                     c1,c2,c3 = st.columns([3,1,1])
@@ -1150,7 +1177,7 @@ if cost_idx is not None:
         if not df_cost.empty:
             st.dataframe(df_cost.sort_values(by="JobID",ascending=False), use_container_width=True, height=450)
     with tabs[6]:
-        st.subheader("📥 下載POD - V53")
+        st.subheader("📥 下載POD - V54")
         df_pods = load_df("PODs")
         if df_pods.empty:
             st.warning("無PODs")
