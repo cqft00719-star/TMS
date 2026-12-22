@@ -42,14 +42,15 @@ try:
 except:
     pass
 
-st.set_page_config(page_title="TMS V57 Scan QR", layout="wide", page_icon="🚚")
+st.set_page_config(page_title="TMS V58 Scan QR", layout="wide", page_icon="🚚")
 
 NEW_FEES = ["隧道費","登記費","停車費","交倉附加費","其他"]
 # V50-V53: 已刪除 通行 SCAN / 曲奇認相全部功能
 # V54: 任務管理加搜尋 (文字 + 狀態 + 日期)
 # V55: 新單 / 修改單 WhatsApp 通知加 PDF Attachment
 # V56: 修復 PDF 中文黑格仔 (reportlab 失敗)
-# V57: PDF 改用 PIL 畫圖做 PDF，中文用 SourceHanSansTC，其他功能唔郁
+# V57: PDF 改用 PIL 畫圖做 PDF
+# V58: WhatsApp PDF 版面改返做一直用緊嘅「打印」版面，其他功能唔郁
 
 # ===== V53: 用 Evolution API send，唔係 Ultramsg =====
 # VIP Group = 運輸（VIP單）Group by 2CM = 120363413020795341@g.us
@@ -314,7 +315,7 @@ def send_ultramsg_document(to, file_path, caption=""):
     except Exception as e:
         return False, str(e)
 
-# ===== V57：PDF 改用 PIL 畫圖做 PDF，中文用 SourceHanSansTC =====
+# ===== V58：WhatsApp PDF 用返一直用緊嘅打印版面，用 PIL 畫 =====
 def _get_chinese_font_path():
     font_path = "/tmp/SourceHanSansTC-Regular.otf"
     if os.path.exists(font_path) and os.path.getsize(font_path) > 100000:
@@ -340,6 +341,7 @@ def _get_pdf_font_name():
     return "Helvetica"
 
 def generate_order_pdf_bytes(jobs):
+    # 版面 1:1 跟 printable_order_html：上面左標題 + 右 QR，下面客戶一行，再起點 / 終點 / 貨物三個表
     try:
         from PIL import Image as PILImage, ImageDraw as PILDraw
         if isinstance(jobs, dict):
@@ -355,70 +357,127 @@ def generate_order_pdf_bytes(jobs):
                 return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", size)
             except Exception:
                 return ImageFont.load_default()
-        f_title = _font(48)
-        f_small = _font(28)
-        f_head = _font(30)
-        f_body = _font(30)
+        f_title = _font(44)
+        f_info = _font(26)
+        f_section = _font(30)
+        f_label = _font(28)
+        f_body = _font(28)
+        f_small = _font(24)
         pages = []
         for job in jobs:
             W, H = 1240, 1754
             img = PILImage.new("RGB", (W, H), "white")
             d = PILDraw.Draw(img)
-            x0, y = 60, 60
-            d.text((x0, y), "Transport Order / 運輸訂單", font=f_title, fill="black")
-            y += 70
-            d.text((x0, y), f"JobID: {job.get('JobID','')}  Internal: {job.get('InternalNo','')}  Date: {job.get('Date','')}", font=f_small, fill="#555555")
-            y += 55
-            rows = [
-                ("客戶 Client", str(job.get("Client","")), "Zone", str(job.get("Zone",""))),
-                ("起點 From", str(job.get("From","")), "提貨時間", str(job.get("PickupTime",""))),
-                ("起點聯絡人", str(job.get("From_Contact","")), "起點電話", str(job.get("From_Phone",""))),
-                ("終點 To", str(job.get("To","")), "送貨時間", str(job.get("DeliveryTime",""))),
-                ("終點聯絡人", str(job.get("To_Contact","")), "終點電話", str(job.get("To_Phone",""))),
-                ("貨物 Cargo", str(job.get("CargoDetail","")), "司機", str(job.get("Driver",""))),
-                ("備註 Notes", str(job.get("Notes","")), "狀態", str(job.get("Status",""))),
-            ]
-            col1, col2, col3, col4 = 60, 260, 760, 940
-            table_top = y
-            row_heights = []
-            for label, val, label2, val2 in rows:
-                lines = max(1, (len(val) // 22) + 1)
-                if label == "貨物 Cargo":
-                    lines = max(2, min(10, (len(val) // 22) + 1))
-                row_heights.append(max(70, lines * 38))
-            table_bottom = table_top + sum(row_heights)
-            d.rectangle([col1, table_top, col4 + 180, table_bottom], outline="black", width=2)
-            cy = table_top
-            for i, (label, val, label2, val2) in enumerate(rows):
-                rh = row_heights[i]
-                d.rectangle([col1, cy, col2, cy + rh], fill="#F2F2F2", outline="black", width=1)
-                d.rectangle([col3, cy, col4, cy + rh], fill="#F2F2F2", outline="black", width=1)
-                d.rectangle([col2, cy, col3, cy + rh], outline="black", width=1)
-                d.rectangle([col4, cy, col4 + 180, cy + rh], outline="black", width=1)
-                d.text((col1 + 10, cy + 12), label, font=f_head, fill="black")
-                d.text((col3 + 10, cy + 12), label2, font=f_head, fill="black")
-                def _draw_wrapped(x, text, max_chars=22):
-                    yy = cy + 12
-                    for k in range(0, len(text), max_chars):
-                        d.text((x, yy), text[k:k+max_chars], font=f_body, fill="black")
-                        yy += 38
-                        if yy > cy + rh - 10:
-                            break
-                _draw_wrapped(col2 + 10, val, 22)
-                _draw_wrapped(col4 + 10, val2, 7)
-                cy += rh
-            y = table_bottom + 40
-            d.text((x0, y), f"司機簽收: __________________    客戶簽收: __________________    日期: {job.get('Date','')}", font=f_body, fill="black")
-            y += 60
+            # 外框，同打印版一樣
+            M = 55
+            R = W - M
+            d.rectangle([M, M, R, 1080], outline="black", width=3)
+            # --- 上面：左標題，右 QR ---
+            x0 = M + 22
+            y = M + 22
+            d.text((x0, y), "運輸訂單 Transport Order", font=f_title, fill="black")
+            y += 62
+            jid = str(job.get("JobID", ""))
+            date_str = str(job.get("Date", ""))
+            pickup = str(job.get("PickupTime", ""))
+            delivery = str(job.get("DeliveryTime", ""))
+            expected = f"{date_str} {pickup}-{delivery}".strip()
+            d.text((x0, y), f"JobID: {jid}", font=f_info, fill="black"); y += 36
+            d.text((x0, y), f"Internal: {job.get('InternalNo','')}", font=f_info, fill="black"); y += 36
+            d.text((x0, y), f"預計: {expected}", font=f_info, fill="black")
+            # QR 右上
+            qr_y = M + 22
             try:
-                qr_url = make_qr_img_tag(str(job.get("JobID","")), size=220)
+                qr_url = make_qr_img_tag(jid, size=220)
                 rr = requests.get(qr_url, timeout=10)
                 if rr.status_code == 200:
-                    qr_img = PILImage.open(io.BytesIO(rr.content)).convert("RGB").resize((220, 220))
-                    img.paste(qr_img, (x0, y))
-                    d.text((x0, y + 230), f"Scan 入單 / POD - {job.get('JobID','')}", font=f_small, fill="black")
+                    qr_img = PILImage.open(io.BytesIO(rr.content)).convert("RGB").resize((200, 200))
+                    img.paste(qr_img, (R - 220, qr_y))
+                    d.rectangle([R - 220, qr_y, R - 20, qr_y + 200], outline="black", width=1)
+                    d.text((R - 210, qr_y + 208), "Scan 入單 / POD", font=f_small, fill="black")
+                    d.text((R - 210, qr_y + 235), jid, font=f_small, fill="black")
             except Exception:
                 pass
+            y = M + 290
+            left = M + 22
+            right = R - 22
+            full_w = right - left
+            # --- Helper：畫一行 ---
+            def wrap_lines(text, max_chars):
+                text = str(text if text is not None else "")
+                out = []
+                for part in text.split("\n"):
+                    if part == "":
+                        out.append("")
+                    else:
+                        for k in range(0, len(part), max_chars):
+                            out.append(part[k:k+max_chars])
+                return out if out else [""]
+            def draw_row(label, value, second_label=None, second_value=None, label_w=170):
+                nonlocal y
+                # 計行高
+                if second_label is None:
+                    lines = wrap_lines(value, 52)
+                else:
+                    lines = wrap_lines(value, 28)
+                    lines2 = wrap_lines(second_value, 14)
+                    lines = lines if len(lines) >= len(lines2) else lines2
+                rh = max(52, len(lines) * 36 + 16)
+                # 標題底色
+                d.rectangle([left, y, left + label_w, y + rh], fill="#F2F2F2", outline="black", width=1)
+                d.text((left + 10, y + 10), label, font=f_label, fill="black")
+                if second_label is None:
+                    d.rectangle([left + label_w, y, right, y + rh], outline="black", width=1)
+                    yy = y + 10
+                    for ln in wrap_lines(value, 52):
+                        d.text((left + label_w + 10, yy), ln, font=f_body, fill="black"); yy += 36
+                else:
+                    mid = left + 640
+                    d.rectangle([left + label_w, y, mid, y + rh], outline="black", width=1)
+                    yy = y + 10
+                    for ln in wrap_lines(value, 28):
+                        d.text((left + label_w + 10, yy), ln, font=f_body, fill="black"); yy += 36
+                    d.rectangle([mid, y, mid + 110, y + rh], fill="#F2F2F2", outline="black", width=1)
+                    d.text((mid + 10, y + 10), second_label, font=f_label, fill="black")
+                    d.rectangle([mid + 110, y, right, y + rh], outline="black", width=1)
+                    yy = y + 10
+                    for ln in wrap_lines(second_value, 14):
+                        d.text((mid + 120, yy), ln, font=f_body, fill="black"); yy += 36
+                y += rh
+            def draw_section(title):
+                nonlocal y
+                y += 18
+                d.text((left, y), title, font=f_section, fill="black")
+                y += 42
+            # --- 客戶一行 ---
+            d.rectangle([left, y, left + 170, y + 52], fill="#F2F2F2", outline="black", width=1)
+            d.text((left + 10, y + 10), "客戶 Client", font=f_label, fill="black")
+            d.rectangle([left + 170, y, left + 860, y + 52], outline="black", width=1)
+            d.text((left + 180, y + 10), str(job.get("Client", "")), font=f_body, fill="black")
+            d.rectangle([left + 860, y, left + 970, y + 52], fill="#F2F2F2", outline="black", width=1)
+            d.text((left + 870, y + 10), "Zone", font=f_label, fill="black")
+            d.rectangle([left + 970, y, right, y + 52], outline="black", width=1)
+            d.text((left + 980, y + 10), str(job.get("Zone", "")), font=f_body, fill="black")
+            y += 52
+            # --- 起點 ---
+            draw_section("起點 Pickup")
+            draw_row("地址 From", job.get("From", ""))
+            draw_row("聯絡人", job.get("From_Contact", ""), "電話", job.get("From_Phone", ""))
+            draw_row("提貨時間", job.get("PickupTime", ""))
+            # --- 終點 ---
+            draw_section("終點 Delivery")
+            draw_row("地址 To", job.get("To", ""))
+            draw_row("聯絡人", job.get("To_Contact", ""), "電話", job.get("To_Phone", ""))
+            draw_row("送貨時間", job.get("DeliveryTime", ""))
+            # --- 貨物 ---
+            draw_section("貨物資料 Cargo")
+            draw_row("詳細明細", job.get("CargoDetail", ""))
+            draw_row("備註", job.get("Notes", ""))
+            y += 28
+            # --- 簽收 ---
+            d.text((left, y), "司機簽收: __________________", font=f_body, fill="black")
+            d.text((left + 460, y), "客戶簽收: __________________", font=f_body, fill="black")
+            d.text((right - 240, y), f"日期: {date_str}", font=f_body, fill="black")
             pages.append(img)
         buf = io.BytesIO()
         if len(pages) == 1:
@@ -822,7 +881,7 @@ if st.query_params.get("auto_daily") == "1":
 if "user" not in st.session_state:
     st.session_state.user=None
 if not st.session_state.user:
-    st.title("TMS V57 登入")
+    st.title("TMS V58 登入")
     df_u=load_df("Users")
     u=st.text_input("用戶名")
     p=st.text_input("密碼",type="password")
@@ -851,7 +910,7 @@ if qr_job:
     st.session_state["qr_job"] = qr_job
 qr_job = st.session_state.get("qr_job", "")
 st.sidebar.title(f"👤 {op_name} ({role})")
-st.sidebar.write(f"🔥 **V57**")
+st.sidebar.write(f"🔥 **V58**")
 if qr_job:
     st.sidebar.success(f"📷 QR 已認到：{qr_job}")
     if st.sidebar.button("❌ 清除 QR 單", key="v53_clear_qr"):
@@ -871,7 +930,7 @@ if st.sidebar.button("🔄 同步OrderCosts",key="v53_sync"):
     cnt=sync_order_costs_sheet()
     st.sidebar.success(f"已同步 {cnt} 單")
 if st.sidebar.button("🔍 測試WhatsApp Group",key="v53_test_wa"):
-    test_msg = f"[V57測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
+    test_msg = f"[V58測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
     ok, info = send_whatsapp_to_ops(test_msg)
     if ok: st.sidebar.success(f"✅ 已發送: {info[:200]}")
     else: st.sidebar.error(f"❌ 失敗: {info[:300]}")
@@ -976,7 +1035,7 @@ with tabs[0]:
                             st.success(f"已搶 {jid}，已通知WhatsApp")
                             st.rerun()
     else:
-        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V57")
+        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V58")
         st.caption(f"Updated just now • Last sync: {now_hk().strftime('%H:%M HKT')} • Data as of {today_hk()} | ✅ 即時WhatsApp已啟用")
         if df_jobs.empty:
             st.info("暫無Jobs數據")
@@ -1331,7 +1390,7 @@ if cost_idx is not None:
         if not df_cost.empty:
             st.dataframe(df_cost.sort_values(by="JobID",ascending=False), use_container_width=True, height=450)
     with tabs[6]:
-        st.subheader("📥 下載POD - V57")
+        st.subheader("📥 下載POD - V58")
         df_pods = load_df("PODs")
         if df_pods.empty:
             st.warning("無PODs")
