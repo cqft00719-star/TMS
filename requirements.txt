@@ -9,3 +9,4 @@ openpyxl
 streamlit-autorefresh
 opencv-python-headless
 numpy
+reportlab
