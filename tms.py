@@ -42,11 +42,12 @@ try:
 except:
     pass
 
-st.set_page_config(page_title="TMS V54 Scan QR", layout="wide", page_icon="🚚")
+st.set_page_config(page_title="TMS V55 Scan QR", layout="wide", page_icon="🚚")
 
 NEW_FEES = ["隧道費","登記費","停車費","交倉附加費","其他"]
 # V50-V53: 已刪除 通行 SCAN / 曲奇認相全部功能
 # V54: 任務管理加搜尋 (文字 + 狀態 + 日期)
+# V55: 新單 / 修改單 WhatsApp 通知加 PDF Attachment，其他功能唔郁
 
 # ===== V53: 用 Evolution API send，唔係 Ultramsg =====
 # VIP Group = 運輸（VIP單）Group by 2CM = 120363413020795341@g.us
@@ -311,6 +312,127 @@ def send_ultramsg_document(to, file_path, caption=""):
     except Exception as e:
         return False, str(e)
 
+# ===== V55 新增：WhatsApp 通知加 PDF =====
+def _get_pdf_font_name():
+    # 盡量搵一個識中文嘅字體，搵唔到就用 Helvetica，唔會死
+    try:
+        from reportlab.pdfbase import pdfmetrics
+        from reportlab.pdfbase.ttfonts import TTFont
+        candidates = [
+            "/usr/share/fonts/truetype/noto/NotoSansCJKtc-Regular.otf",
+            "/usr/share/fonts/opentype/noto/NotoSansCJKtc-Regular.otf",
+            "/usr/share/fonts/truetype/noto/NotoSansTC-Regular.otf",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ]
+        for p in candidates:
+            if os.path.exists(p):
+                try:
+                    pdfmetrics.registerFont(TTFont("TMSFont", p))
+                    return "TMSFont"
+                except Exception:
+                    continue
+    except Exception:
+        pass
+    return "Helvetica"
+
+def generate_order_pdf_bytes(jobs):
+    # jobs: 1 張單係 dict / list[dict]，批量就多頁
+    # 用 reportlab 整，唔依賴瀏覽器 / 外部服務
+    try:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.units import mm
+        from reportlab.lib import colors
+        from reportlab.lib.styles import ParagraphStyle
+        from reportlab.lib.enums import TA_LEFT
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
+        from reportlab.lib.utils import ImageReader
+        import html as _html
+        if isinstance(jobs, dict):
+            jobs = [jobs]
+        font_name = _get_pdf_font_name()
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14*mm, rightMargin=14*mm, topMargin=12*mm, bottomMargin=12*mm, title="Transport Order", author="TMS")
+        title_style = ParagraphStyle("t", fontName=font_name, fontSize=18, leading=22, alignment=TA_LEFT, spaceAfter=4)
+        h_style = ParagraphStyle("h", fontName=font_name, fontSize=12, leading=15, textColor=colors.white)
+        body_style = ParagraphStyle("b", fontName=font_name, fontSize=10.5, leading=14.5, alignment=TA_LEFT)
+        small_style = ParagraphStyle("s", fontName=font_name, fontSize=9, leading=12, textColor=colors.HexColor("#555555"))
+        def P(txt):
+            return Paragraph(_html.escape(str(txt if txt is not None else "")).replace("\n", "<br/>"), body_style)
+        def H(txt):
+            return Paragraph(_html.escape(str(txt)), h_style)
+        story = []
+        for idx, job in enumerate(jobs):
+            if idx > 0:
+                story.append(PageBreak())
+            jid = str(job.get("JobID", ""))
+            story.append(Paragraph("Transport Order / 運輸訂單", title_style))
+            story.append(Paragraph(f"JobID: {_html.escape(jid)} &nbsp;&nbsp; Internal: {_html.escape(str(job.get('InternalNo','')))} &nbsp;&nbsp; Date: {_html.escape(str(job.get('Date','')))}", small_style))
+            story.append(Spacer(1, 4*mm))
+            rows = [
+                [H("客戶 Client"), P(job.get("Client", "")), H("Zone"), P(job.get("Zone", ""))],
+                [H("起點 From"), P(job.get("From", "")), H("提貨時間"), P(job.get("PickupTime", ""))],
+                [H("起點聯絡人"), P(job.get("From_Contact", "")), H("起點電話"), P(job.get("From_Phone", ""))],
+                [H("終點 To"), P(job.get("To", "")), H("送貨時間"), P(job.get("DeliveryTime", ""))],
+                [H("終點聯絡人"), P(job.get("To_Contact", "")), H("終點電話"), P(job.get("To_Phone", ""))],
+                [H("貨物 Cargo"), P(job.get("CargoDetail", "")), H("司機"), P(job.get("Driver", ""))],
+                [H("備註 Notes"), P(job.get("Notes", "")), H("狀態"), P(job.get("Status", ""))],
+            ]
+            t = Table(rows, colWidths=[28*mm, 62*mm, 28*mm, 54*mm])
+            t.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F2F2F2")),
+                ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#F2F2F2")),
+                ("GRID", (0, 0), (-1, -1), 0.6, colors.black),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 5),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ]))
+            story.append(t)
+            story.append(Spacer(1, 6*mm))
+            story.append(Paragraph("司機簽收: __________________ &nbsp;&nbsp;&nbsp; 客戶簽收: __________________ &nbsp;&nbsp;&nbsp; 日期: " + _html.escape(str(job.get("Date", ""))), body_style))
+            # QR Code 附埋落 PDF，司機 Scan 到
+            try:
+                qr_url = make_qr_img_tag(jid, size=200)
+                rr = requests.get(qr_url, timeout=10)
+                if rr.status_code == 200:
+                    from reportlab.platypus import Image as RLImage
+                    qimg = RLImage(io.BytesIO(rr.content), width=32*mm, height=32*mm)
+                    story.append(Spacer(1, 4*mm))
+                    story.append(qimg)
+                    story.append(Paragraph(f"Scan 入單 / POD - {jid}", small_style))
+            except Exception:
+                pass
+        doc.build(story)
+        buf.seek(0)
+        return buf.getvalue()
+    except Exception as e:
+        print(f"generate_order_pdf fail {e}")
+        return None
+
+def send_whatsapp_pdf(to, jobs, caption, filename="Order.pdf"):
+    # 先試發 PDF + caption，失敗就跌返去只發文字，唔好阻到開單
+    try:
+        pdf_bytes = generate_order_pdf_bytes(jobs)
+        if not pdf_bytes:
+            return send_ultramsg_message(to, caption)
+        b64 = base64.b64encode(pdf_bytes).decode("utf-8")
+        url = f"{EVO_BASE_URL}/message/sendMedia/{quote(EVO_INSTANCE)}"
+        headers = {"apikey": EVO_API_KEY, "Content-Type": "application/json"}
+        payload = {"number": to, "mediatype": "document", "mimetype": "application/pdf", "caption": caption, "media": b64, "fileName": filename}
+        r = requests.post(url, json=payload, headers=headers, timeout=60)
+        if r.status_code in [200, 201]:
+            return True, r.text[:500]
+        # PDF 發唔到，跌返去發文字
+        return send_ultramsg_message(to, caption + "\n(PDF 發送失敗，已改發文字)")
+    except Exception as e:
+        try:
+            return send_ultramsg_message(to, caption)
+        except Exception as e2:
+            return False, str(e2)
+
 def send_whatsapp_to_ops(message):
     return send_ultramsg_message(ULTRAMSG_GROUP_ID, message)
 def send_whatsapp_to_me(message):
@@ -333,8 +455,8 @@ def send_excel_to_me(file_bytes, filename, caption):
 
 def notify_new_order(job_dict, operator_name=""):
     try:
-        msg = f"🆕{job_dict.get('JobID','')} | {job_dict.get('InternalNo','')}\n👤 {job_dict.get('Client','')}\n📍 {job_dict.get('From','')} -> {job_dict.get('To','')}\n📅 {job_dict.get('Date','')} {job_dict.get('DeliveryTime','')}\n👷 By {operator_name} {now_hk().strftime('%H:%M HKT')}"
-        ok, info = send_whatsapp_to_ops(msg)
+        msg = f"🆕{job_dict.get('JobID','')} | {job_dict.get('InternalNo','')}\n👤 {job_dict.get('Client','')}\n📍 {job_dict.get('From','')} -> {job_dict.get('To','')}\n📅 {job_dict.get('Date','')} {job_dict.get('DeliveryTime','')}\n👷 By {operator_name} {now_hk().strftime('%H:%M HKT')}\n📎 PDF 已附上"
+        ok, info = send_whatsapp_pdf(ULTRAMSG_GROUP_ID, job_dict, msg, filename=f"{job_dict.get('JobID','Order')}.pdf")
         if not ok: st.error(f"WhatsApp 通知失敗: {info[:300]}")
         return ok, info
     except Exception as e:
@@ -344,8 +466,9 @@ def notify_new_order(job_dict, operator_name=""):
 def notify_bulk_orders(count, sample_jobs, operator_name=""):
     try:
         lines = "\n".join([f"- {j.get('JobID','')} {j.get('Client','')}" for j in sample_jobs[:5]])
-        msg = f"📦{count} 單 By {operator_name}\n{lines}\n{'+'+str(count-5)+'單...' if count>5 else ''} {now_hk().strftime('%H:%M HKT')}"
-        ok, info = send_whatsapp_to_ops(msg)
+        msg = f"📦{count} 單 By {operator_name}\n{lines}\n{'+'+str(count-5)+'單...' if count>5 else ''} {now_hk().strftime('%H:%M HKT')}\n📎 PDF 已附上 (共 {count} 張單)"
+        # 批量：成批單整成一個多頁 PDF，唔好一次發幾十個 PDF
+        ok, info = send_whatsapp_pdf(ULTRAMSG_GROUP_ID, sample_jobs, msg, filename=f"TMS_Orders_{now_hk().strftime('%m%d_%H%M')}_{count}orders.pdf")
         if not ok: st.error(f"WhatsApp 通知失敗: {info[:300]}")
         return ok, info
     except Exception as e:
@@ -374,10 +497,25 @@ def notify_expense(jid, driver, client, fee_dict, total):
     except Exception as e:
         st.error(f"WhatsApp 通知失敗: {e}")
 
-def notify_order_edited(jid, client, operator_name, changed_fields):
+def notify_order_edited(jid, client, operator_name, changed_fields, job_dict=None):
     try:
         ch = "、".join(changed_fields) if changed_fields else "內容"
-        ok, info = send_whatsapp_to_ops(f"✏️ Order 已修改 {jid} | {client} | 改咗: {ch} | 由 {operator_name} 改 | {now_hk().strftime('%H:%M HKT')}\n司機請睇最新地址 / 時間，唔好照舊單去。")
+        msg = f"✏️ Order 已修改 {jid} | {client} | 改咗: {ch} | 由 {operator_name} 改 | {now_hk().strftime('%H:%M HKT')}\n司機請睇最新地址 / 時間，唔好照舊單去。\n📎 最新版 PDF 已附上"
+        # 如果 caller 冇傳成張單嚟，試下去 Sheet 搵返最新嗰張，搵唔到就只發文字
+        send_job = job_dict
+        if send_job is None:
+            try:
+                _df = load_df("Jobs")
+                if not _df.empty:
+                    _m = _df[_df["JobID"].astype(str).str.strip() == str(jid).strip()]
+                    if not _m.empty:
+                        send_job = _m.iloc[0].to_dict()
+            except Exception:
+                send_job = None
+        if send_job:
+            ok, info = send_whatsapp_pdf(ULTRAMSG_GROUP_ID, send_job, msg, filename=f"{jid}_Updated.pdf")
+        else:
+            ok, info = send_whatsapp_to_ops(msg)
         if not ok: st.error(f"WhatsApp 通知失敗: {info[:300]}")
     except Exception as e:
         st.error(f"WhatsApp 通知失敗: {e}")
@@ -668,7 +806,7 @@ if st.query_params.get("auto_daily") == "1":
 if "user" not in st.session_state:
     st.session_state.user=None
 if not st.session_state.user:
-    st.title("TMS V54 登入")
+    st.title("TMS V55 登入")
     df_u=load_df("Users")
     u=st.text_input("用戶名")
     p=st.text_input("密碼",type="password")
@@ -697,7 +835,7 @@ if qr_job:
     st.session_state["qr_job"] = qr_job
 qr_job = st.session_state.get("qr_job", "")
 st.sidebar.title(f"👤 {op_name} ({role})")
-st.sidebar.write(f"🔥 **V54**")
+st.sidebar.write(f"🔥 **V55**")
 if qr_job:
     st.sidebar.success(f"📷 QR 已認到：{qr_job}")
     if st.sidebar.button("❌ 清除 QR 單", key="v53_clear_qr"):
@@ -717,7 +855,7 @@ if st.sidebar.button("🔄 同步OrderCosts",key="v53_sync"):
     cnt=sync_order_costs_sheet()
     st.sidebar.success(f"已同步 {cnt} 單")
 if st.sidebar.button("🔍 測試WhatsApp Group",key="v53_test_wa"):
-    test_msg = f"[V54測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
+    test_msg = f"[V55測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
     ok, info = send_whatsapp_to_ops(test_msg)
     if ok: st.sidebar.success(f"✅ 已發送: {info[:200]}")
     else: st.sidebar.error(f"❌ 失敗: {info[:300]}")
@@ -822,7 +960,7 @@ with tabs[0]:
                             st.success(f"已搶 {jid}，已通知WhatsApp")
                             st.rerun()
     else:
-        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V54")
+        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V55")
         st.caption(f"Updated just now • Last sync: {now_hk().strftime('%H:%M HKT')} • Data as of {today_hk()} | ✅ 即時WhatsApp已啟用")
         if df_jobs.empty:
             st.info("暫無Jobs數據")
@@ -884,7 +1022,6 @@ if role in ["admin","op"]:
         if df_jobs.empty:
             st.info("無任務")
         else:
-            # ===== V54 新增：任務管理搜尋 =====
             c_search, c_status, c_date, c_clear = st.columns([3, 1.2, 1.2, 0.8])
             with c_search:
                 mgmt_search = st.text_input("🔍 搜尋任務", placeholder="例如：JOB-1117、Gucci、Times Square、司機名、InternalNo...", key="v54_mgmt_search")
@@ -972,7 +1109,9 @@ if role in ["admin","op"]:
                                     ok_e, changed_e = update_job_in_sheet(jid, new_vals, row.to_dict())
                                     if ok_e:
                                         if changed_e:
-                                            notify_order_edited(jid, e_client, operator, changed_e)
+                                            # V55: 修改通知要傳埋最新成張單，等 PDF 用最新資料
+                                            _job_for_pdf = dict(row.to_dict()); _job_for_pdf.update(new_vals); _job_for_pdf["JobID"] = jid
+                                            notify_order_edited(jid, e_client, operator, changed_e, job_dict=_job_for_pdf)
                                             st.success(f"🎉 已修改 {jid}，改咗：{','.join(changed_e)}，已通知 VIP Group")
                                         else:
                                             st.info("冇嘢改到，唔使通知。")
@@ -1177,7 +1316,7 @@ if cost_idx is not None:
         if not df_cost.empty:
             st.dataframe(df_cost.sort_values(by="JobID",ascending=False), use_container_width=True, height=450)
     with tabs[6]:
-        st.subheader("📥 下載POD - V54")
+        st.subheader("📥 下載POD - V55")
         df_pods = load_df("PODs")
         if df_pods.empty:
             st.warning("無PODs")
