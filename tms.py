@@ -42,13 +42,14 @@ try:
 except:
     pass
 
-st.set_page_config(page_title="TMS V56 Scan QR", layout="wide", page_icon="🚚")
+st.set_page_config(page_title="TMS V57 Scan QR", layout="wide", page_icon="🚚")
 
 NEW_FEES = ["隧道費","登記費","停車費","交倉附加費","其他"]
 # V50-V53: 已刪除 通行 SCAN / 曲奇認相全部功能
 # V54: 任務管理加搜尋 (文字 + 狀態 + 日期)
 # V55: 新單 / 修改單 WhatsApp 通知加 PDF Attachment
-# V56: 修復 PDF 中文黑格仔 + 標題白色隱形，其他功能唔郁
+# V56: 修復 PDF 中文黑格仔 (reportlab 失敗)
+# V57: PDF 改用 PIL 畫圖做 PDF，中文用 SourceHanSansTC，其他功能唔郁
 
 # ===== V53: 用 Evolution API send，唔係 Ultramsg =====
 # VIP Group = 運輸（VIP單）Group by 2CM = 120363413020795341@g.us
@@ -313,119 +314,122 @@ def send_ultramsg_document(to, file_path, caption=""):
     except Exception as e:
         return False, str(e)
 
-# ===== V56 修復：PDF 中文字體 =====
+# ===== V57：PDF 改用 PIL 畫圖做 PDF，中文用 SourceHanSansTC =====
+def _get_chinese_font_path():
+    font_path = "/tmp/SourceHanSansTC-Regular.otf"
+    if os.path.exists(font_path) and os.path.getsize(font_path) > 100000:
+        return font_path
+    urls = [
+        "https://cdn.jsdelivr.net/gh/adobe-fonts/source-han-sans@release/OTF/TraditionalChinese/SourceHanSansTC-Regular.otf",
+        "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/TraditionalChinese/SourceHanSansTC-Regular.otf",
+        "https://github.com/adobe-fonts/source-han-sans/raw/release/OTF/TraditionalChinese/SourceHanSansTC-Regular.otf",
+    ]
+    for u in urls:
+        try:
+            rr = requests.get(u, timeout=60)
+            if rr.status_code == 200 and len(rr.content) > 100000:
+                with open(font_path, "wb") as f:
+                    f.write(rr.content)
+                return font_path
+        except Exception as e:
+            print(f"download font fail {u}: {e}")
+            continue
+    return None
+
 def _get_pdf_font_name():
-    try:
-        from reportlab.pdfbase import pdfmetrics
-        from reportlab.pdfbase.ttfonts import TTFont
-        candidates = [
-            "/usr/share/fonts/truetype/noto/NotoSansCJKtc-Regular.otf",
-            "/usr/share/fonts/opentype/noto/NotoSansCJKtc-Regular.otf",
-            "/usr/share/fonts/truetype/noto/NotoSansTC-Regular.otf",
-        ]
-        for p in candidates:
-            if os.path.exists(p):
-                try:
-                    pdfmetrics.registerFont(TTFont("TMSFont", p))
-                    return "TMSFont"
-                except Exception:
-                    continue
-        font_path = "/tmp/NotoSansTC-Regular.ttf"
-        if not os.path.exists(font_path) or os.path.getsize(font_path) < 100000:
-            font_urls = [
-                "https://cdn.jsdelivr.net/gh/notofonts/notofonts.github.io@main/fonts/NotoSansTC/hinted/ttf/NotoSansTC-Regular.ttf",
-                "https://raw.githubusercontent.com/notofonts/notofonts.github.io/main/fonts/NotoSansTC/hinted/ttf/NotoSansTC-Regular.ttf",
-                "https://github.com/google/fonts/raw/main/ofl/notosanstc/NotoSansTC-Regular.ttf",
-            ]
-            for u in font_urls:
-                try:
-                    rr = requests.get(u, timeout=30)
-                    if rr.status_code == 200 and len(rr.content) > 100000:
-                        with open(font_path, "wb") as f:
-                            f.write(rr.content)
-                        break
-                except Exception:
-                    continue
-        if os.path.exists(font_path) and os.path.getsize(font_path) > 100000:
-            try:
-                pdfmetrics.registerFont(TTFont("TMSFont", font_path))
-                return "TMSFont"
-            except Exception as e:
-                print(f"register TMSFont fail {e}")
-    except Exception as e:
-        print(f"_get_pdf_font_name fail {e}")
     return "Helvetica"
 
 def generate_order_pdf_bytes(jobs):
     try:
-        from reportlab.lib.pagesizes import A4
-        from reportlab.lib.units import mm
-        from reportlab.lib import colors
-        from reportlab.lib.styles import ParagraphStyle
-        from reportlab.lib.enums import TA_LEFT
-        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak
-        import html as _html
+        from PIL import Image as PILImage, ImageDraw as PILDraw
         if isinstance(jobs, dict):
             jobs = [jobs]
-        font_name = _get_pdf_font_name()
-        buf = io.BytesIO()
-        doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14*mm, rightMargin=14*mm, topMargin=12*mm, bottomMargin=12*mm, title="Transport Order", author="TMS")
-        title_style = ParagraphStyle("t", fontName=font_name, fontSize=18, leading=22, alignment=TA_LEFT, spaceAfter=4)
-        # V56: 標題字改返黑色，唔好用白色，淺灰底 + 白字會隱形
-        h_style = ParagraphStyle("h", fontName=font_name, fontSize=11, leading=14, textColor=colors.black)
-        body_style = ParagraphStyle("b", fontName=font_name, fontSize=10.5, leading=14.5, alignment=TA_LEFT)
-        small_style = ParagraphStyle("s", fontName=font_name, fontSize=9, leading=12, textColor=colors.HexColor("#555555"))
-        def P(txt):
-            return Paragraph(_html.escape(str(txt if txt is not None else "")).replace("\n", "<br/>"), body_style)
-        def H(txt):
-            return Paragraph(_html.escape(str(txt)), h_style)
-        story = []
-        for idx, job in enumerate(jobs):
-            if idx > 0:
-                story.append(PageBreak())
-            jid = str(job.get("JobID", ""))
-            story.append(Paragraph("Transport Order / 運輸訂單", title_style))
-            story.append(Paragraph(f"JobID: {_html.escape(jid)} &nbsp;&nbsp; Internal: {_html.escape(str(job.get('InternalNo','')))} &nbsp;&nbsp; Date: {_html.escape(str(job.get('Date','')))}", small_style))
-            story.append(Spacer(1, 4*mm))
-            rows = [
-                [H("客戶 Client"), P(job.get("Client", "")), H("Zone"), P(job.get("Zone", ""))],
-                [H("起點 From"), P(job.get("From", "")), H("提貨時間"), P(job.get("PickupTime", ""))],
-                [H("起點聯絡人"), P(job.get("From_Contact", "")), H("起點電話"), P(job.get("From_Phone", ""))],
-                [H("終點 To"), P(job.get("To", "")), H("送貨時間"), P(job.get("DeliveryTime", ""))],
-                [H("終點聯絡人"), P(job.get("To_Contact", "")), H("終點電話"), P(job.get("To_Phone", ""))],
-                [H("貨物 Cargo"), P(job.get("CargoDetail", "")), H("司機"), P(job.get("Driver", ""))],
-                [H("備註 Notes"), P(job.get("Notes", "")), H("狀態"), P(job.get("Status", ""))],
-            ]
-            t = Table(rows, colWidths=[28*mm, 62*mm, 28*mm, 54*mm])
-            t.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#F2F2F2")),
-                ("BACKGROUND", (2, 0), (2, -1), colors.HexColor("#F2F2F2")),
-                ("GRID", (0, 0), (-1, -1), 0.6, colors.black),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 5),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 5),
-                ("TOPPADDING", (0, 0), (-1, -1), 5),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-            ]))
-            story.append(t)
-            story.append(Spacer(1, 6*mm))
-            story.append(Paragraph("司機簽收: __________________ &nbsp;&nbsp;&nbsp; 客戶簽收: __________________ &nbsp;&nbsp;&nbsp; 日期: " + _html.escape(str(job.get("Date", ""))), body_style))
+        font_path = _get_chinese_font_path()
+        def _font(size):
             try:
-                qr_url = make_qr_img_tag(jid, size=200)
+                if font_path:
+                    return ImageFont.truetype(font_path, size)
+            except Exception as e:
+                print(f"load chinese font fail {e}")
+            try:
+                return ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", size)
+            except Exception:
+                return ImageFont.load_default()
+        f_title = _font(48)
+        f_small = _font(28)
+        f_head = _font(30)
+        f_body = _font(30)
+        pages = []
+        for job in jobs:
+            W, H = 1240, 1754
+            img = PILImage.new("RGB", (W, H), "white")
+            d = PILDraw.Draw(img)
+            x0, y = 60, 60
+            d.text((x0, y), "Transport Order / 運輸訂單", font=f_title, fill="black")
+            y += 70
+            d.text((x0, y), f"JobID: {job.get('JobID','')}  Internal: {job.get('InternalNo','')}  Date: {job.get('Date','')}", font=f_small, fill="#555555")
+            y += 55
+            rows = [
+                ("客戶 Client", str(job.get("Client","")), "Zone", str(job.get("Zone",""))),
+                ("起點 From", str(job.get("From","")), "提貨時間", str(job.get("PickupTime",""))),
+                ("起點聯絡人", str(job.get("From_Contact","")), "起點電話", str(job.get("From_Phone",""))),
+                ("終點 To", str(job.get("To","")), "送貨時間", str(job.get("DeliveryTime",""))),
+                ("終點聯絡人", str(job.get("To_Contact","")), "終點電話", str(job.get("To_Phone",""))),
+                ("貨物 Cargo", str(job.get("CargoDetail","")), "司機", str(job.get("Driver",""))),
+                ("備註 Notes", str(job.get("Notes","")), "狀態", str(job.get("Status",""))),
+            ]
+            col1, col2, col3, col4 = 60, 260, 760, 940
+            table_top = y
+            row_heights = []
+            for label, val, label2, val2 in rows:
+                lines = max(1, (len(val) // 22) + 1)
+                if label == "貨物 Cargo":
+                    lines = max(2, min(10, (len(val) // 22) + 1))
+                row_heights.append(max(70, lines * 38))
+            table_bottom = table_top + sum(row_heights)
+            d.rectangle([col1, table_top, col4 + 180, table_bottom], outline="black", width=2)
+            cy = table_top
+            for i, (label, val, label2, val2) in enumerate(rows):
+                rh = row_heights[i]
+                d.rectangle([col1, cy, col2, cy + rh], fill="#F2F2F2", outline="black", width=1)
+                d.rectangle([col3, cy, col4, cy + rh], fill="#F2F2F2", outline="black", width=1)
+                d.rectangle([col2, cy, col3, cy + rh], outline="black", width=1)
+                d.rectangle([col4, cy, col4 + 180, cy + rh], outline="black", width=1)
+                d.text((col1 + 10, cy + 12), label, font=f_head, fill="black")
+                d.text((col3 + 10, cy + 12), label2, font=f_head, fill="black")
+                def _draw_wrapped(x, text, max_chars=22):
+                    yy = cy + 12
+                    for k in range(0, len(text), max_chars):
+                        d.text((x, yy), text[k:k+max_chars], font=f_body, fill="black")
+                        yy += 38
+                        if yy > cy + rh - 10:
+                            break
+                _draw_wrapped(col2 + 10, val, 22)
+                _draw_wrapped(col4 + 10, val2, 7)
+                cy += rh
+            y = table_bottom + 40
+            d.text((x0, y), f"司機簽收: __________________    客戶簽收: __________________    日期: {job.get('Date','')}", font=f_body, fill="black")
+            y += 60
+            try:
+                qr_url = make_qr_img_tag(str(job.get("JobID","")), size=220)
                 rr = requests.get(qr_url, timeout=10)
                 if rr.status_code == 200:
-                    from reportlab.platypus import Image as RLImage
-                    qimg = RLImage(io.BytesIO(rr.content), width=32*mm, height=32*mm)
-                    story.append(Spacer(1, 4*mm))
-                    story.append(qimg)
-                    story.append(Paragraph(f"Scan 入單 / POD - {jid}", small_style))
+                    qr_img = PILImage.open(io.BytesIO(rr.content)).convert("RGB").resize((220, 220))
+                    img.paste(qr_img, (x0, y))
+                    d.text((x0, y + 230), f"Scan 入單 / POD - {job.get('JobID','')}", font=f_small, fill="black")
             except Exception:
                 pass
-        doc.build(story)
+            pages.append(img)
+        buf = io.BytesIO()
+        if len(pages) == 1:
+            pages[0].save(buf, format="PDF", resolution=150.0)
+        else:
+            pages[0].save(buf, format="PDF", save_all=True, append_images=pages[1:], resolution=150.0)
         buf.seek(0)
         return buf.getvalue()
     except Exception as e:
         print(f"generate_order_pdf fail {e}")
+        import traceback; traceback.print_exc()
         return None
 
 def send_whatsapp_pdf(to, jobs, caption, filename="Order.pdf"):
@@ -818,7 +822,7 @@ if st.query_params.get("auto_daily") == "1":
 if "user" not in st.session_state:
     st.session_state.user=None
 if not st.session_state.user:
-    st.title("TMS V56 登入")
+    st.title("TMS V57 登入")
     df_u=load_df("Users")
     u=st.text_input("用戶名")
     p=st.text_input("密碼",type="password")
@@ -847,7 +851,7 @@ if qr_job:
     st.session_state["qr_job"] = qr_job
 qr_job = st.session_state.get("qr_job", "")
 st.sidebar.title(f"👤 {op_name} ({role})")
-st.sidebar.write(f"🔥 **V56**")
+st.sidebar.write(f"🔥 **V57**")
 if qr_job:
     st.sidebar.success(f"📷 QR 已認到：{qr_job}")
     if st.sidebar.button("❌ 清除 QR 單", key="v53_clear_qr"):
@@ -867,7 +871,7 @@ if st.sidebar.button("🔄 同步OrderCosts",key="v53_sync"):
     cnt=sync_order_costs_sheet()
     st.sidebar.success(f"已同步 {cnt} 單")
 if st.sidebar.button("🔍 測試WhatsApp Group",key="v53_test_wa"):
-    test_msg = f"[V56測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
+    test_msg = f"[V57測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
     ok, info = send_whatsapp_to_ops(test_msg)
     if ok: st.sidebar.success(f"✅ 已發送: {info[:200]}")
     else: st.sidebar.error(f"❌ 失敗: {info[:300]}")
@@ -972,7 +976,7 @@ with tabs[0]:
                             st.success(f"已搶 {jid}，已通知WhatsApp")
                             st.rerun()
     else:
-        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V56")
+        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V57")
         st.caption(f"Updated just now • Last sync: {now_hk().strftime('%H:%M HKT')} • Data as of {today_hk()} | ✅ 即時WhatsApp已啟用")
         if df_jobs.empty:
             st.info("暫無Jobs數據")
@@ -1327,7 +1331,7 @@ if cost_idx is not None:
         if not df_cost.empty:
             st.dataframe(df_cost.sort_values(by="JobID",ascending=False), use_container_width=True, height=450)
     with tabs[6]:
-        st.subheader("📥 下載POD - V56")
+        st.subheader("📥 下載POD - V57")
         df_pods = load_df("PODs")
         if df_pods.empty:
             st.warning("無PODs")
