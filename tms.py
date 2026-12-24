@@ -42,7 +42,7 @@ try:
 except:
     pass
 
-st.set_page_config(page_title="TMS V58 Scan QR", layout="wide", page_icon="🚚")
+st.set_page_config(page_title="TMS V59 Scan QR", layout="wide", page_icon="🚚")
 
 NEW_FEES = ["隧道費","登記費","停車費","交倉附加費","其他"]
 # V50-V53: 已刪除 通行 SCAN / 曲奇認相全部功能
@@ -51,9 +51,9 @@ NEW_FEES = ["隧道費","登記費","停車費","交倉附加費","其他"]
 # V56: 修復 PDF 中文黑格仔 (reportlab 失敗)
 # V57: PDF 改用 PIL 畫圖做 PDF
 # V58: WhatsApp PDF 版面改返做一直用緊嘅「打印」版面，其他功能唔郁
+# V59: 修復 POD Search 搵唔到單 - POD 搜尋改做搜晒全部 Jobs，唔再只限自己單 / Pending單，補返 POD 斷尾 Code
 
 # ===== V53: 用 Evolution API send，唔係 Ultramsg =====
-# VIP Group = 運輸（VIP單）Group by 2CM = 120363413020795341@g.us
 EVO_BASE_URL = "https://evolution-api-production-5d91de27.up.railway.app"
 EVO_INSTANCE = "my WhatsApps"
 EVO_API_KEY = st.secrets["EVO_API_KEY"]
@@ -78,7 +78,6 @@ def make_qr_img_tag(jid, size=220):
     url = f"https://api.qrserver.com/v1/create-qr-code/?size={size}x{size}&margin=10&data={data}"
     return url
 
-# ===== V53: Scan 單上面 QR Code =====
 def extract_job_from_qr_text(text):
     if not text:
         return ""
@@ -315,7 +314,7 @@ def send_ultramsg_document(to, file_path, caption=""):
     except Exception as e:
         return False, str(e)
 
-# ===== V58：WhatsApp PDF 用返一直用緊嘅打印版面，用 PIL 畫 =====
+# ===== V59：WhatsApp PDF 用返一直用緊嘅打印版面，用 PIL 畫 =====
 def _get_chinese_font_path():
     font_path = "/tmp/SourceHanSansTC-Regular.otf"
     if os.path.exists(font_path) and os.path.getsize(font_path) > 100000:
@@ -337,11 +336,7 @@ def _get_chinese_font_path():
             continue
     return None
 
-def _get_pdf_font_name():
-    return "Helvetica"
-
 def generate_order_pdf_bytes(jobs):
-    # 版面 1:1 跟 printable_order_html：上面左標題 + 右 QR，下面客戶一行，再起點 / 終點 / 貨物三個表
     try:
         from PIL import Image as PILImage, ImageDraw as PILDraw
         if isinstance(jobs, dict):
@@ -368,11 +363,9 @@ def generate_order_pdf_bytes(jobs):
             W, H = 1240, 1754
             img = PILImage.new("RGB", (W, H), "white")
             d = PILDraw.Draw(img)
-            # 外框，同打印版一樣
             M = 55
             R = W - M
             d.rectangle([M, M, R, 1080], outline="black", width=3)
-            # --- 上面：左標題，右 QR ---
             x0 = M + 22
             y = M + 22
             d.text((x0, y), "運輸訂單 Transport Order", font=f_title, fill="black")
@@ -385,7 +378,6 @@ def generate_order_pdf_bytes(jobs):
             d.text((x0, y), f"JobID: {jid}", font=f_info, fill="black"); y += 36
             d.text((x0, y), f"Internal: {job.get('InternalNo','')}", font=f_info, fill="black"); y += 36
             d.text((x0, y), f"預計: {expected}", font=f_info, fill="black")
-            # QR 右上
             qr_y = M + 22
             try:
                 qr_url = make_qr_img_tag(jid, size=220)
@@ -401,8 +393,6 @@ def generate_order_pdf_bytes(jobs):
             y = M + 290
             left = M + 22
             right = R - 22
-            full_w = right - left
-            # --- Helper：畫一行 ---
             def wrap_lines(text, max_chars):
                 text = str(text if text is not None else "")
                 out = []
@@ -415,7 +405,6 @@ def generate_order_pdf_bytes(jobs):
                 return out if out else [""]
             def draw_row(label, value, second_label=None, second_value=None, label_w=170):
                 nonlocal y
-                # 計行高
                 if second_label is None:
                     lines = wrap_lines(value, 52)
                 else:
@@ -423,7 +412,6 @@ def generate_order_pdf_bytes(jobs):
                     lines2 = wrap_lines(second_value, 14)
                     lines = lines if len(lines) >= len(lines2) else lines2
                 rh = max(52, len(lines) * 36 + 16)
-                # 標題底色
                 d.rectangle([left, y, left + label_w, y + rh], fill="#F2F2F2", outline="black", width=1)
                 d.text((left + 10, y + 10), label, font=f_label, fill="black")
                 if second_label is None:
@@ -449,7 +437,6 @@ def generate_order_pdf_bytes(jobs):
                 y += 18
                 d.text((left, y), title, font=f_section, fill="black")
                 y += 42
-            # --- 客戶一行 ---
             d.rectangle([left, y, left + 170, y + 52], fill="#F2F2F2", outline="black", width=1)
             d.text((left + 10, y + 10), "客戶 Client", font=f_label, fill="black")
             d.rectangle([left + 170, y, left + 860, y + 52], outline="black", width=1)
@@ -459,22 +446,18 @@ def generate_order_pdf_bytes(jobs):
             d.rectangle([left + 970, y, right, y + 52], outline="black", width=1)
             d.text((left + 980, y + 10), str(job.get("Zone", "")), font=f_body, fill="black")
             y += 52
-            # --- 起點 ---
             draw_section("起點 Pickup")
             draw_row("地址 From", job.get("From", ""))
             draw_row("聯絡人", job.get("From_Contact", ""), "電話", job.get("From_Phone", ""))
             draw_row("提貨時間", job.get("PickupTime", ""))
-            # --- 終點 ---
             draw_section("終點 Delivery")
             draw_row("地址 To", job.get("To", ""))
             draw_row("聯絡人", job.get("To_Contact", ""), "電話", job.get("To_Phone", ""))
             draw_row("送貨時間", job.get("DeliveryTime", ""))
-            # --- 貨物 ---
             draw_section("貨物資料 Cargo")
             draw_row("詳細明細", job.get("CargoDetail", ""))
             draw_row("備註", job.get("Notes", ""))
             y += 28
-            # --- 簽收 ---
             d.text((left, y), "司機簽收: __________________", font=f_body, fill="black")
             d.text((left + 460, y), "客戶簽收: __________________", font=f_body, fill="black")
             d.text((right - 240, y), f"日期: {date_str}", font=f_body, fill="black")
@@ -872,6 +855,28 @@ def get_pool_jobs(df):
     mask = mask & stt.isin(["PENDING", "", "NAN", "NONE"])
     return df[mask].copy()
 
+# ===== V59 POD 專用：唔再濾 Status，唔再只限自己單 =====
+def get_pod_search_df(df_jobs_all, role, operator, op_name, qr_job, show_all):
+    if df_jobs_all.empty:
+        return df_jobs_all
+    df = df_jobs_all.copy()
+    # 只濾走 Cancelled，其他全部留返，Delivered / Picked Up / On The Way 都要俾人上 POD
+    if "Status" in df.columns:
+        stt = df["Status"].astype(str).str.strip().str.upper()
+        df = df[~stt.isin(["CANCELLED", "CANCEL"])]
+    if role == "driver" and not show_all:
+        # Driver 預設：自己嘅單 + 未派單 + QR 嗰張，唔會漏咗未搶單就去送嗰啲
+        if "Driver" in df.columns:
+            drv = df["Driver"].astype(str).str.strip().str.lower()
+            mask = (drv == "") | (drv == "nan") | (drv == "none") | (drv == operator.strip().lower()) | (drv == op_name.strip().lower())
+            if qr_job:
+                mask = mask | (df["JobID"].astype(str).str.strip() == qr_job)
+            df = df[mask]
+    # QR 嗰張置頂
+    if qr_job and not df.empty:
+        df = pd.concat([df[df["JobID"].astype(str).str.strip()==qr_job], df[df["JobID"].astype(str).str.strip()!=qr_job]])
+    return df
+
 if st.query_params.get("auto_daily") == "1":
     ok, info = generate_and_send_daily_excel()
     write_daily_log(f"MANUAL auto_daily=1 {'OK' if ok else 'FAIL'} {info[:120]}")
@@ -881,7 +886,7 @@ if st.query_params.get("auto_daily") == "1":
 if "user" not in st.session_state:
     st.session_state.user=None
 if not st.session_state.user:
-    st.title("TMS V58 登入")
+    st.title("TMS V59 登入")
     df_u=load_df("Users")
     u=st.text_input("用戶名")
     p=st.text_input("密碼",type="password")
@@ -910,7 +915,7 @@ if qr_job:
     st.session_state["qr_job"] = qr_job
 qr_job = st.session_state.get("qr_job", "")
 st.sidebar.title(f"👤 {op_name} ({role})")
-st.sidebar.write(f"🔥 **V58**")
+st.sidebar.write(f"🔥 **V59**")
 if qr_job:
     st.sidebar.success(f"📷 QR 已認到：{qr_job}")
     if st.sidebar.button("❌ 清除 QR 單", key="v53_clear_qr"):
@@ -930,7 +935,7 @@ if st.sidebar.button("🔄 同步OrderCosts",key="v53_sync"):
     cnt=sync_order_costs_sheet()
     st.sidebar.success(f"已同步 {cnt} 單")
 if st.sidebar.button("🔍 測試WhatsApp Group",key="v53_test_wa"):
-    test_msg = f"[V58測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
+    test_msg = f"[V59測試]{now_hk().strftime('%m/%d %H:%M')} by {operator}"
     ok, info = send_whatsapp_to_ops(test_msg)
     if ok: st.sidebar.success(f"✅ 已發送: {info[:200]}")
     else: st.sidebar.error(f"❌ 失敗: {info[:300]}")
@@ -965,7 +970,7 @@ def get_my_active_jobs(df):
     if my.empty: return my
     if "Status" not in my.columns: return my
     stt = my["Status"].astype(str).str.strip().str.upper()
-    active = stt.isin(["ACCEPTED","IN TRANSIT","IN_TRANSIT","IN-TRANSIT","PICKED UP","PICKEDUP","ON THE WAY","ON_THE_WAY","ASSIGNED"])
+    active = stt.isin(["ACCEPTED","IN TRANSIT","IN_TRANSIT","IN-TRANSIT","PICKED UP","PICKEDUP","ON THE WAY","ON_THE_WAY","ASSIGNED","PENDING"])
     return my[active].copy()
 def get_my_history_jobs(df):
     my = get_my_jobs(df)
@@ -1035,7 +1040,7 @@ with tabs[0]:
                             st.success(f"已搶 {jid}，已通知WhatsApp")
                             st.rerun()
     else:
-        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V58")
+        st.markdown("### 🚚 LogiTrack HK | Pro Dashboard V59")
         st.caption(f"Updated just now • Last sync: {now_hk().strftime('%H:%M HKT')} • Data as of {today_hk()} | ✅ 即時WhatsApp已啟用")
         if df_jobs.empty:
             st.info("暫無Jobs數據")
@@ -1245,208 +1250,224 @@ if role in ["admin","op"]:
                     notify_new_order(data, operator)
                     st.success(f"🎉 已建立 {jid}，已通知WhatsApp")
 
+# ===== V59 POD - 完整補返，搜尋改做全表 =====
 pod_idx=3 if role in ["admin","op"] else 2
 with tabs[pod_idx]:
     st.subheader("📸 上傳POD - 自動通知")
-    st.caption("💡 提示：影相嗰陣盡量企近啲、光啲，系統會自動壓縮到入到 Sheet 為止。")
+    st.caption("💡 V59 已修：而家 Search 係搜晒全部單，唔再只限自己單 / Pending 單。Picked Up / On The Way / Delivered 都搵到。")
     render_qr_scanner("pod", title="📷 Scan 單上面 QR Code 上傳POD")
     if qr_job:
         st.success(f"📷 QR 認到 {qr_job}，下面已經幫你揀好咗呢張單，唔使再搵。")
-    my_jobs_for_pod = get_my_jobs(df_jobs) if role=="driver" else df_jobs
-    if role in ["admin","op"] and not df_jobs.empty:
-        active_all = df_jobs[df_jobs["Status"].astype(str).str.strip().str.upper().isin(["PENDING","ACCEPTED","IN TRANSIT","IN_TRANSIT"])]
-        my_jobs_for_pod = active_all if not active_all.empty else df_jobs
-    my_pool=my_jobs_for_pod.sort_values(by="JobID",ascending=False) if not my_jobs_for_pod.empty else df_jobs
-    if my_pool.empty:
+    # Driver 預設只睇自己 + 未派，admin/op 睇晒，加個制可以睇晒全部
+    show_all_pod = False
+    if role == "driver":
+        show_all_pod = st.checkbox("👀 睇晒全部單 (包括其他司機嘅單)", value=False, key="v59_pod_show_all")
+    pod_base = get_pod_search_df(df_jobs, role, operator, op_name, qr_job, show_all_pod)
+    if pod_base.empty:
         st.info("暫無可上傳 POD 嘅單")
     else:
-        search = st.text_input("🔍 搜尋 JobID / 客戶 / 地址 / InternalNo", placeholder="例如：JOB-1117、TSTN、客戶名...", key="v53_pod_search")
-        filtered_pool = my_pool.copy()
+        search = st.text_input("🔍 搜尋 JobID / 客戶 / 地址 / InternalNo / 司機 / 貨物", placeholder="例如：JOB-1117、TSTN、客戶名、InternalNo...", key="v59_pod_search")
+        filtered_pool = pod_base.copy()
         if search.strip():
             s = search.strip().lower()
-            mask = filtered_pool.apply(lambda r: s in str(r.get("JobID","")).lower() or s in str(r.get("Client","")).lower() or s in str(r.get("To","")).lower() or s in str(r.get("InternalNo","")).lower() or s in str(r.get("From","")).lower(), axis=1)
-            filtered_pool = filtered_pool[mask]
+            def _pod_match(r):
+                for c in ["JobID","Client","To","From","InternalNo","Driver","CargoDetail","Notes","Date","Status"]:
+                    if s in str(r.get(c,"")).lower():
+                        return True
+                return False
+            filtered_pool = filtered_pool[filtered_pool.apply(_pod_match, axis=1)]
             if filtered_pool.empty:
-                st.warning(f"搵唔到包含「{search}」嘅單，請試第二個關鍵字")
-                st.stop()
-            st.success(f"搵到 {len(filtered_pool)} 單")
-        options = filtered_pool.to_dict('records')
-        labels = [format_job_option(r) for r in options]
-        label_to_job = {format_job_option(r): r for r in options}
-        default_idx = 0
-        if qr_job:
-            for _i, _o in enumerate(options):
-                if str(_o.get("JobID","")).strip() == qr_job:
-                    default_idx = _i
-                    break
-        sel_label = st.selectbox("✅ 選擇要上傳 POD 嘅單（已按搜尋 Filter）", labels, index=default_idx, key="v53_pod_jid_v2")
-        sel_job = label_to_job.get(sel_label, options[0])
-        jid = sel_job.get("JobID","")
-        sel_client = sel_job.get('Client','')
-        with st.container(border=True):
-            st.markdown(f"**你揀咗：{jid}**")
-            st.write(f"👤 客戶：{sel_job.get('Client','')} | 📅 {sel_job.get('Date','')} {sel_job.get('DeliveryTime','')}")
-            st.write(f"📍 {sel_job.get('From','')} → {sel_job.get('To','')}")
-            st.write(f"🚚 司機：{sel_job.get('Driver','')} | 狀態：{sel_job.get('Status','')}")
-            st.write(f"📦 貨物：{str(sel_job.get('CargoDetail',''))[:200]}")
-        pod_files = st.file_uploader("📷 拍照上傳POD（一次最多 3 張，系統會自動壓縮）", type=["jpg", "png", "jpeg"], accept_multiple_files=True, key="v53_pod_files_noform")
-        if pod_files and len(pod_files) > 3:
-            st.warning("⚠️ 一次最多 3 張，系統只會上傳頭 3 張")
-            pod_files = pod_files[:3]
-        if st.button("📤 上傳POD + 轉Delivered + 通知", type="primary", use_container_width=True, key="v53_pod_upload_noform"):
-            if not pod_files:
-                st.error("請先揀相, 揀完先再撳上傳")
+                st.warning(f"搵唔到包含「{search}」嘅單。試下打少啲字，例如只打 JOB- 後面 4 個字，或者打客戶名頭 2 個字。如果仲係搵唔到，剔返上面「睇晒全部單」。")
             else:
-                count_ok = 0; fail_list = []
+                st.success(f"搵到 {len(filtered_pool)} 張")
+        else:
+            st.caption(f"共 {len(filtered_pool)} 張可上傳 POD 嘅單 (已濾走 Cancelled)。")
+        if not filtered_pool.empty:
+            # QR 嗰張置頂，預設揀佢
+            filtered_pool = filtered_pool.sort_values(by="JobID", ascending=False)
+            options = [format_job_option(r) for _, r in filtered_pool.iterrows()]
+            jid_list = [str(r.get("JobID","")) for _, r in filtered_pool.iterrows()]
+            default_idx = 0
+            if qr_job and qr_job in jid_list:
+                default_idx = jid_list.index(qr_job)
+            sel_idx = st.selectbox("選擇要上傳 POD 嘅單", range(len(options)), format_func=lambda i: options[i], index=default_idx, key="v59_pod_select")
+            sel_jid = jid_list[sel_idx]
+            sel_row = filtered_pool[filtered_pool["JobID"].astype(str).str.strip() == sel_jid].iloc[0]
+            with st.container(border=True):
+                st.markdown(f"**{sel_jid}** | {sel_row.get('Client','')} | Status: {sel_row.get('Status','')} | Driver: {sel_row.get('Driver','')}")
+                st.caption(f"{sel_row.get('From','')} -> {sel_row.get('To','')} | 📅 {sel_row.get('Date','')} {sel_row.get('DeliveryTime','')} | Internal: {sel_row.get('InternalNo','')}")
+                st.write(f"📦 {str(sel_row.get('CargoDetail',''))[:300]}")
+            pod_files = st.file_uploader("📸 上傳 POD 相 (可多張)", type=["jpg","png","jpeg"], accept_multiple_files=True, key="v59_pod_files")
+            if pod_files:
                 for pf in pod_files:
-                    try:
-                        fb, b64 = compress_pod_for_sheet(pf)
-                        if not fb or not b64:
-                            fail_list.append(f"{pf.name} (壓極都仲係太大, 試下影近啲、光啲)")
-                            continue
-                        pod_id = f"POD-{now_hk().strftime('%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}"
-                        ok = append_row_safe("PODs", [pod_id, jid, f"{jid}_POD.jpg", str(len(fb)), b64, operator, now_hk().strftime("%Y-%m-%d %H:%M:%S HKT"), now_hk().strftime("%Y-%m-%d %H:%M:%S HKT")])
-                        if ok: count_ok += 1
-                        else: fail_list.append(f"{pf.name} (寫入 PODs 失敗)")
-                    except Exception as e:
-                        fail_list.append(f"{pf.name} ({e})")
-                if count_ok > 0:
-                    set_job_delivered(jid)
-                    notify_delivered(jid, operator, sel_client, count_ok)
-                    st.success(f"🎉 上傳 {count_ok} 張，已轉 Delivered，已通知WhatsApp")
-                    st.balloons()
-                    st.cache_data.clear()
-                if fail_list:
-                    st.error(f"❌ 以下 {len(fail_list)} 張失敗：{', '.join(fail_list)}")
-
-expense_idx = 4 if role in ["admin","op"] else 3
-with tabs[expense_idx]:
-    st.subheader("💰 雜費")
-    my_for_expense = get_my_active_jobs(df_jobs) if role=="driver" else df_jobs
-    if my_for_expense.empty and role=="driver":
-        my_for_expense = get_my_jobs(df_jobs)
-    if not my_for_expense.empty:
-        exp_labels = [format_job_option(r) for _,r in my_for_expense.iterrows()]
-        sel_exp_label=st.selectbox("揀JobID", exp_labels, key="v53_exp_jid")
-        sel_exp_jid = sel_exp_label.split(" | ")[0]
-        sel_exp_client = next((str(r.get("Client","")) for _,r in my_for_expense.iterrows() if str(r.get("JobID",""))==sel_exp_jid), "")
-        with st.form("v53_expense_form"):
-            amt_tunnel = st.number_input("隧道費", min_value=0.0, step=10.0)
-            amt_parking = st.number_input("停車費", min_value=0.0, step=10.0)
-            amt_other = st.number_input("其他", min_value=0.0, step=10.0)
-            amt_reg = st.number_input("登記費", min_value=0.0, step=10.0)
-            amt_wh = st.number_input("交倉附加費", min_value=0.0, step=10.0)
-            if st.form_submit_button("✅ 提交雜費", type="primary"):
-                exp_dict = {"隧道費":amt_tunnel,"登記費":amt_reg,"停車費":amt_parking,"交倉附加費":amt_wh,"其他":amt_other}
-                total_fee = sum(exp_dict.values())
-                ok_any = False
-                for fee_type, amount in exp_dict.items():
-                    if amount>0.01:
-                        exp_id=f"EXP-{now_hk().strftime('%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}"
-                        if append_row_safe("Expenses",[exp_id, str(today_hk()), sel_exp_jid, operator, fee_type, str(int(amount)), "", now_hk().strftime("%Y-%m-%d %H:%M:%S HKT")]):
-                            ok_any = True
-                if ok_any:
-                    notify_expense(sel_exp_jid, operator, sel_exp_client, exp_dict, total_fee)
-                    st.success(f"已提交雜費 合計 ${total_fee:.0f}，已通知WhatsApp VIP群")
+                    st.image(pf, caption=pf.name, use_container_width=True)
+            if st.button(f"✅ 確認上傳 POD + 轉 Delivered ({sel_jid})", type="primary", key="v59_pod_confirm"):
+                if not pod_files:
+                    st.error("請先上傳最少 1 張 POD 相")
                 else:
-                    st.warning("請至少輸入一項雜費")
+                    ok_count = 0
+                    for pf in pod_files:
+                        fb, b64 = compress_pod_for_sheet(pf)
+                        if not b64:
+                            st.error(f"{pf.name} 壓縮失敗，請影近啲再試")
+                            continue
+                        pod_id = f"POD-{now_hk().strftime('%m%d%H%M')}-{str(uuid.uuid4())[:4].upper()}"
+                        ok1 = append_row_safe("PODs", [pod_id, sel_jid, pf.name, str(len(fb)), b64, operator, now_hk().strftime("%Y-%m-%d %H:%M:%S HKT"), now_hk().strftime("%Y-%m-%d %H:%M:%S HKT")])
+                        if ok1:
+                            ok_count += 1
+                    if ok_count > 0:
+                        set_job_delivered(sel_jid)
+                        notify_delivered(sel_jid, operator, str(sel_row.get("Client","")), ok_count)
+                        st.success(f"🎉 已上傳 {ok_count} 張 POD，{sel_jid} 已轉 Delivered，已通知 WhatsApp")
+                        st.balloons()
+                        st.cache_data.clear()
+                        st.rerun()
 
-if role=="driver":
+if role == "driver":
     with tabs[1]:
-        st.subheader("🚚 我的任務 - 只顯示已搶、未完成")
+        st.subheader("🚚 我的任務")
         my_active = get_my_active_jobs(df_jobs)
         my_hist = get_my_history_jobs(df_jobs)
-        st.caption(f"你好 {op_name}，而家有 {len(my_active)} 單未完成")
+        st.markdown(f"**進行中：{len(my_active)} 張**")
         if my_active.empty:
-            st.info("暫無未完成任務，去「可接任務池」搶單")
+            st.info("暫無進行中任務")
         else:
-            for _, row in my_active.sort_values(by="Date", ascending=True).iterrows():
+            for _, r in my_active.sort_values(by="JobID", ascending=False).iterrows():
                 with st.container(border=True):
-                    st.markdown(f"**{row.get('JobID','')}** | {row.get('Client','')} | {row.get('Status','')}")
-                    st.caption(f"{row.get('From','')} -> {row.get('To','')} | 📅 {row.get('Date','')} {row.get('DeliveryTime','')}")
-        show_hist = st.checkbox("☑️ 顯示已完成歷史 (Delivered)", value=False, key="v53_show_hist")
-        if show_hist:
-            if my_hist.empty:
-                st.info("暫無歷史")
-            else:
-                st.dataframe(my_hist[["Date","JobID","Client","Status","From","To"]].sort_values(by="Date", ascending=False), use_container_width=True)
+                    st.markdown(f"**{r.get('JobID','')}** | {r.get('Client','')} | {r.get('Status','')}")
+                    st.caption(f"{r.get('From','')} -> {r.get('To','')} | {r.get('Date','')} {r.get('DeliveryTime','')}")
+                    if st.button("🖨️ 打印", key=f"v59_my_print_{r.get('JobID','')}_{_}"):
+                        st.session_state[f"my_print_{r.get('JobID','')}"] = True
+                    if st.session_state.get(f"my_print_{r.get('JobID','')}"):
+                        st.components.v1.html(printable_order_html(r.to_dict()), height=750, scrolling=True)
+        st.markdown(f"**已完成：{len(my_hist)} 張**")
+        if not my_hist.empty:
+            st.dataframe(my_hist[["JobID","Client","Date","Status","To"]].sort_values(by="JobID", ascending=False).head(50), use_container_width=True)
+    with tabs[3]:
+        st.subheader("💰 雜費")
+        st.caption("上傳 POD 之後先好報雜費，唔係會對唔返單。")
+        my_for_exp = get_my_jobs(df_jobs) if not df_jobs.empty else pd.DataFrame()
+        if my_for_exp.empty:
+            st.info("暫無單可以報雜費")
+        else:
+            exp_opts = [format_job_option(r) for _, r in my_for_exp.sort_values(by="JobID", ascending=False).iterrows()]
+            exp_jids = [str(r.get("JobID","")) for _, r in my_for_exp.sort_values(by="JobID", ascending=False).iterrows()]
+            exp_idx = st.selectbox("揀邊張單報雜費", range(len(exp_opts)), format_func=lambda i: exp_opts[i], key="v59_exp_driver_select")
+            exp_jid = exp_jids[exp_idx]
+            exp_row = my_for_exp[my_for_exp["JobID"].astype(str).str.strip() == exp_jid].iloc[0]
+            with st.form("v59_exp_driver_form"):
+                e_type = st.selectbox("費用類型", NEW_FEES, key="v59_exp_driver_type")
+                e_amt = st.number_input("金額", min_value=0.0, step=1.0, key="v59_exp_driver_amt")
+                e_remark = st.text_input("備註", key="v59_exp_driver_remark")
+                if st.form_submit_button("✅ 儲存雜費 + 通知", type="primary"):
+                    exp_id = f"EXP-{now_hk().strftime('%m%d%H%M')}-{str(uuid.uuid4())[:4].upper()}"
+                    if append_row_safe("Expenses", [exp_id, str(today_hk()), exp_jid, operator, e_type, str(e_amt), e_remark, now_hk().strftime("%Y-%m-%d %H:%M:%S HKT")]):
+                        notify_expense(exp_jid, operator, str(exp_row.get("Client","")), {e_type: e_amt}, e_amt)
+                        st.success(f"已儲存 {e_type} ${e_amt:.0f}")
     with tabs[4]:
         st.subheader("📋 重複打印")
-        if not df_jobs.empty:
-            sel=st.selectbox("揀單打印", [format_job_option(r) for _,r in df_jobs.head(100).iterrows()])
-            if sel:
-                jid=sel.split(" | ")[0]
-                job=df_jobs[df_jobs["JobID"]==jid].iloc[0].to_dict()
-                st.components.v1.html(printable_order_html(job), height=750, scrolling=True)
-
-cost_idx = 5 if role in ["admin","op"] else None
-if cost_idx is not None:
-    with tabs[cost_idx]:
-        st.subheader("💵 每單費用 OrderCosts")
-        if st.button("🔄 重新同步", key="v53_sync_cost_btn", type="primary"):
-            sync_order_costs_sheet()
-            st.rerun()
-        df_cost=load_df("OrderCosts")
-        if not df_cost.empty:
-            st.dataframe(df_cost.sort_values(by="JobID",ascending=False), use_container_width=True, height=450)
-    with tabs[6]:
-        st.subheader("📥 下載POD - V58")
-        df_pods = load_df("PODs")
-        if df_pods.empty:
-            st.warning("無PODs")
+        if df_jobs.empty:
+            st.info("無單")
         else:
-            df_pods["JobID"] = df_pods["JobID"].astype(str).str.strip()
-            df_jobs["JobID"] = df_jobs["JobID"].astype(str).str.strip()
-            df_merged = pd.merge(df_pods, df_jobs[["JobID","Date","Client","Driver","To","InternalNo"]] if not df_jobs.empty else pd.DataFrame(columns=["JobID"]), on="JobID", how="left")
-            df_merged["CreatedAt_HKT_parsed"] = pd.to_datetime(df_merged["CreatedAt_HKT"], errors="coerce")
-            c0, c1, c2 = st.columns(3)
-            with c0:
-                pod_job_ids = sorted(df_merged["JobID"].dropna().unique().tolist())
-                job_options = ["全部 (唔 Filter)"] + [f"{j} | {df_merged[df_merged['JobID']==j].iloc[0].get('Client','')}" for j in pod_job_ids]
-                sel_pod_job = st.selectbox("🎯 揀邊張單嘅 POD（留空 = 全部）", job_options, key="v53_pod_dl_job")
-            with c1:
-                start_date = st.date_input("開始日期", value=today_hk() - datetime.timedelta(days=7))
-            with c2:
-                end_date = st.date_input("結束日期", value=today_hk())
-            c3, c4 = st.columns(2)
-            with c3:
-                driver_list = ["全部司機"] + sorted([d for d in df_merged["Driver"].dropna().unique().tolist() if str(d).strip()])
-                sel_driver = st.selectbox("👷 揀司機", driver_list, key="v53_pod_dl_driver")
-            with c4:
-                only_with_pod = st.checkbox("只顯示有 POD 嘅單", value=True)
-            filtered = df_merged.copy()
-            if filtered["CreatedAt_HKT_parsed"].notna().any():
-                filtered = filtered[(filtered["CreatedAt_HKT_parsed"].dt.date >= start_date) & (filtered["CreatedAt_HKT_parsed"].dt.date <= end_date)]
-            if sel_pod_job != "全部 (唔 Filter)":
-                target_jid = sel_pod_job.split(" | ")[0].strip()
-                filtered = filtered[filtered["JobID"].astype(str).str.strip() == target_jid]
-            if sel_driver != "全部司機":
-                filtered = filtered[filtered["Driver"].astype(str).str.strip() == sel_driver]
-            if only_with_pod:
-                filtered = filtered[filtered["Base64_Image"].astype(str).str.len() > 10]
-            st.success(f"找到 {len(filtered)} 張POD" + (f"（單：{sel_pod_job}）" if sel_pod_job != "全部 (唔 Filter)" else ""))
-            if not filtered.empty:
-                st.dataframe(filtered[["JobID","Client","Driver","Date","CreatedAt_HKT","FileName"]].head(50), use_container_width=True, height=250)
-                if st.button(f"📦 打包下載 {len(filtered)} 張ZIP", type="primary", key="v53_pod_dl_zip_btn"):
-                    zip_buffer = io.BytesIO()
-                    with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                        for _, r in filtered.iterrows():
-                            try:
-                                raw = str(r.get("Base64_Image","")).strip()
-                                if raw.startswith("http"):
-                                    rr = requests.get(raw, timeout=20)
-                                    img_bytes = rr.content
-                                else:
-                                    b64_str = raw
-                                    if "," in b64_str:
-                                        b64_str = b64_str.split(",",1)[1]
-                                    b64_str += "=" * (-len(b64_str) % 4)
-                                    img_bytes = base64.b64decode(b64_str)
-                                zipf.writestr(f"{r.get('JobID','')}_{r.get('FileName','POD.jpg')}", img_bytes)
-                            except:
-                                pass
-                    zip_buffer.seek(0)
-                    dl_name = f"POD_{sel_pod_job.split(' | ')[0] if sel_pod_job!='全部 (唔 Filter)' else 'ALL'}_{start_date}_to_{end_date}.zip"
-                    st.download_button("⬇️ 下載ZIP", data=zip_buffer, file_name=dl_name, mime="application/zip")
-            else:
-                st.info("呢個條件下冇 POD，試下放寬日期或者揀返「全部」")
+            rp_search = st.text_input("🔍 搜尋要重印嘅單", key="v59_reprint_search")
+            df_rp = df_jobs.copy()
+            if rp_search.strip():
+                s = rp_search.strip().lower()
+                df_rp = df_rp[df_rp.apply(lambda r: s in str(r.get("JobID","")).lower() or s in str(r.get("Client","")).lower() or s in str(r.get("InternalNo","")).lower(), axis=1)]
+            for _, r in df_rp.sort_values(by="JobID", ascending=False).head(50).iterrows():
+                with st.container(border=True):
+                    st.markdown(f"**{r.get('JobID','')}** | {r.get('Client','')} | {r.get('Date','')}")
+                    if st.button("🖨️ 打印", key=f"v59_reprint_{r.get('JobID','')}_{_}"):
+                        st.session_state[f"reprint_{r.get('JobID','')}"] = True
+                    if st.session_state.get(f"reprint_{r.get('JobID','')}"):
+                        st.components.v1.html(printable_order_html(r.to_dict()), height=750, scrolling=True)
+
+if role in ["admin","op"]:
+    with tabs[4]:
+        st.subheader("💰 雜費")
+        if df_jobs.empty:
+            st.info("無單")
+        else:
+            exp_opts = [format_job_option(r) for _, r in df_jobs.sort_values(by="JobID", ascending=False).iterrows()]
+            exp_jids = [str(r.get("JobID","")) for _, r in df_jobs.sort_values(by="JobID", ascending=False).iterrows()]
+            exp_idx = st.selectbox("揀邊張單報雜費", range(len(exp_opts)), format_func=lambda i: exp_opts[i], key="v59_exp_admin_select")
+            exp_jid = exp_jids[exp_idx]
+            exp_row = df_jobs[df_jobs["JobID"].astype(str).str.strip() == exp_jid].iloc[0]
+            st.caption(f"客戶：{exp_row.get('Client','')} | 司機：{exp_row.get('Driver','')}")
+            with st.form("v59_exp_admin_form"):
+                c1, c2 = st.columns(2)
+                with c1:
+                    e_driver = st.text_input("司機", value=str(exp_row.get("Driver","")), key="v59_exp_admin_driver")
+                    e_type = st.selectbox("費用類型", NEW_FEES, key="v59_exp_admin_type")
+                with c2:
+                    e_amt = st.number_input("金額", min_value=0.0, step=1.0, key="v59_exp_admin_amt")
+                    e_remark = st.text_input("備註", key="v59_exp_admin_remark")
+                if st.form_submit_button("✅ 儲存雜費 + 通知", type="primary"):
+                    exp_id = f"EXP-{now_hk().strftime('%m%d%H%M')}-{str(uuid.uuid4())[:4].upper()}"
+                    if append_row_safe("Expenses", [exp_id, str(today_hk()), exp_jid, e_driver, e_type, str(e_amt), e_remark, now_hk().strftime("%Y-%m-%d %H:%M:%S HKT")]):
+                        notify_expense(exp_jid, e_driver, str(exp_row.get("Client","")), {e_type: e_amt}, e_amt)
+                        st.success(f"已儲存 {e_type} ${e_amt:.0f}")
+            if not df_exp.empty:
+                st.markdown("**最近雜費**")
+                st.dataframe(df_exp.sort_values(by="ExpenseID", ascending=False).head(30), use_container_width=True)
+    with tabs[5]:
+        st.subheader("💵 每單費用")
+        st.caption("按 Sync 會重新計晒每單嘅雜費總數。")
+        if st.button("🔄 立即同步 OrderCosts", key="v59_costs_sync"):
+            cnt = sync_order_costs_sheet()
+            st.success(f"已同步 {cnt} 單")
+        df_costs = load_df("OrderCosts")
+        if df_costs.empty:
+            st.info("暫無 OrderCosts，請撳上面同步")
+        else:
+            cost_search = st.text_input("🔍 搜尋 JobID / 客戶", key="v59_costs_search")
+            df_c = df_costs.copy()
+            if cost_search.strip():
+                s = cost_search.strip().lower()
+                df_c = df_c[df_c.apply(lambda r: s in str(r.get("JobID","")).lower() or s in str(r.get("Client","")).lower() or s in str(r.get("InternalNo","")).lower(), axis=1)]
+            st.dataframe(df_c, use_container_width=True, height=500)
+            # 下載 Excel
+            if not df_c.empty:
+                buf = io.BytesIO()
+                with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+                    df_c.to_excel(writer, index=False)
+                st.download_button("📥 下載 OrderCosts Excel", data=buf.getvalue(), file_name=f"OrderCosts_{today_hk()}.xlsx", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    with tabs[6]:
+        st.subheader("📥 下載POD")
+        if df_pods.empty:
+            st.info("暫無 POD")
+        else:
+            dl_search = st.text_input("🔍 搜尋 JobID", placeholder="例如 JOB-1201-AB12", key="v59_dl_search")
+            df_dl = df_pods.copy()
+            if dl_search.strip():
+                s = dl_search.strip().lower()
+                df_dl = df_dl[df_dl["JobID"].astype(str).str.lower().str.contains(s)]
+            st.caption(f"共 {len(df_dl)} 張 POD")
+            st.dataframe(df_dl[["POD_ID","JobID","FileName","CreatedBy","CreatedAt_HKT"]].sort_values(by="CreatedAt_HKT", ascending=False).head(100), use_container_width=True)
+            # 單張下載
+            if not df_dl.empty:
+                pod_opts = [f"{r.get('POD_ID','')} | {r.get('JobID','')} | {r.get('FileName','')}" for _, r in df_dl.sort_values(by="CreatedAt_HKT", ascending=False).head(100).iterrows()]
+                pod_ids = [str(r.get("POD_ID","")) for _, r in df_dl.sort_values(by="CreatedAt_HKT", ascending=False).head(100).iterrows()]
+                sel_p = st.selectbox("揀一張 POD 下載", range(len(pod_opts)), format_func=lambda i: pod_opts[i], key="v59_dl_select")
+                sel_pod_id = pod_ids[sel_p]
+                sel_pod_row = df_dl[df_dl["POD_ID"].astype(str).str.strip() == sel_pod_id].iloc[0]
+                b64_str = str(sel_pod_row.get("Base64_Image",""))
+                if b64_str:
+                    try:
+                        img_bytes = base64.b64decode(b64_str)
+                        st.image(img_bytes, caption=f"{sel_pod_row.get('JobID','')} - {sel_pod_row.get('FileName','')}", use_container_width=True)
+                        st.download_button("📥 下載呢張 POD", data=img_bytes, file_name=str(sel_pod_row.get("FileName","pod.jpg")), mime="image/jpeg", key="v59_dl_btn")
+                    except Exception as e:
+                        st.error(f"解碼失敗：{e}")
+            # 批量 ZIP
+            if st.button("📦 下載全部 POD 做 ZIP (最多 100 張)", key="v59_dl_zip"):
+                zbuf = io.BytesIO()
+                with zipfile.ZipFile(zbuf, "w") as zf:
+                    for _, r in df_dl.head(100).iterrows():
+                        try:
+                            b = base64.b64decode(str(r.get("Base64_Image","")))
+                            zf.writestr(f"{r.get('JobID','')}_{r.get('FileName','pod.jpg')}", b)
+                        except:
+                            continue
+                zbuf.seek(0)
+                st.download_button("📥 撳呢度下載 ZIP", data=zbuf.getvalue(), file_name=f"PODs_{today_hk()}.zip", mime="application/zip", key="v59_dl_zip_btn")
